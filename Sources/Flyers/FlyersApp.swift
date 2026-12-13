@@ -85,6 +85,10 @@ final class AppModel: ObservableObject {
     static let mainWindowID = "main"
 
     let engine: FlyersEngine
+    /// Flyers' small previews, read from disk once.
+    private(set) lazy var thumbnails = Thumbnails(directory: engine.store.thumbnailsDirectory)
+
+    func thumbnail(_ flyer: Flyer?) -> NSImage? { thumbnails.image(for: flyer) }
     let calendarService: CalendarService
     /// Sync with your other devices, in builds signed for iCloud.
     let cloudSync: CloudSync?

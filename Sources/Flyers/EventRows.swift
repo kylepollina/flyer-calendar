@@ -68,24 +68,21 @@ struct RowLabel: View {
     let thumbnail: NSImage?
     let repeats: Bool
     let status: RowStatus?
-    var showsThumbnail = true
     var isHearted = false
 
     var body: some View {
         HStack(spacing: 12) {
-            if showsThumbnail {
-                Group {
-                    if let thumbnail {
-                        Image(nsImage: thumbnail).resizable().scaledToFill()
-                    } else {
-                        Rectangle().fill(.quaternary)
-                    }
+            Group {
+                if let thumbnail {
+                    Image(nsImage: thumbnail).resizable().scaledToFill()
+                } else {
+                    Rectangle().fill(.quaternary)
                 }
-                .frame(width: 42, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.12))
-                }
+            }
+            .frame(width: 42, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.12))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.semibold).lineLimit(1)

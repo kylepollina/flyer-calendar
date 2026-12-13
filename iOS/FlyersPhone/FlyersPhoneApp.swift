@@ -151,16 +151,9 @@ final class PhoneModel: ObservableObject {
         if canScan { await engine.scan() }
     }
 
-    func thumbnail(_ flyer: Flyer?) -> UIImage? {
-        guard let name = flyer?.thumbnailFile else { return nil }
-        if let cached = thumbnails[name] { return cached }
-        let image = UIImage(contentsOfFile: engine.store.thumbnailsDirectory.appendingPathComponent(name).path)
-        thumbnails[name] = image
-        return image
-    }
+    func thumbnail(_ flyer: Flyer?) -> UIImage? { thumbnails.image(for: flyer) }
 
-    /// Rows and backdrops ask for the same small images many times while scrolling.
-    private var thumbnails: [String: UIImage] = [:]
+    private lazy var thumbnails = Thumbnails(directory: engine.store.thumbnailsDirectory)
 
 
     func requestPhotoAccess() async {
