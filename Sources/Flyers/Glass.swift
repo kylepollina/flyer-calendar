@@ -203,3 +203,31 @@ struct FactLabel: View {
             .alignmentGuide(.factCenter) { label in (label.height + spacing + firstLine) / 2 }
     }
 }
+
+/// One labeled line in an event's card, its icon centered on the label and the first line of the
+/// value together. Shared by the Mac and iPhone event pages.
+struct FactRow<Value: View>: View {
+    let symbol: String
+    let label: String
+    @ViewBuilder let value: () -> Value
+
+    #if os(macOS)
+    private let iconWidth: CGFloat = 20
+    #else
+    private let iconWidth: CGFloat = 22
+    #endif
+
+    var body: some View {
+        HStack(alignment: .factCenter, spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .frame(width: iconWidth)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                FactLabel(text: label, spacing: 2)
+                value()
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}

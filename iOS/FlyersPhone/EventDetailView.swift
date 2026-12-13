@@ -125,9 +125,9 @@ struct EventDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // The symbol carries the color, so the words stay readable over any backdrop.
                 Label {
-                    Text(statusText(event)).foregroundStyle(.primary)
+                    Text(EventFormat.status(event).text).foregroundStyle(.primary)
                 } icon: {
-                    Image(systemName: statusSymbol(event))
+                    Image(systemName: EventFormat.status(event).symbol)
                         .foregroundStyle(event.state == .onCalendar ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                 }
                 .font(.callout.weight(.medium))
@@ -201,10 +201,10 @@ struct EventDetailView: View {
             GlassCard {
                 VStack(alignment: .leading, spacing: 16) {
                     if let recurrence = event.recurrence {
-                        Fact(symbol: "repeat", label: "Repeats") { Text(EventFormat.repeats(recurrence)) }
+                        FactRow(symbol: "repeat", label: "Repeats") { Text(EventFormat.repeats(recurrence)) }
                     }
                     if let location = event.location {
-                        Fact(symbol: "mappin.and.ellipse", label: event.locationInferred ? "Where (best guess)" : "Where") {
+                        FactRow(symbol: "mappin.and.ellipse", label: event.locationInferred ? "Where (best guess)" : "Where") {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(location).textSelection(.enabled)
                                 LocationMap(location: location, near: flyer?.coordinate)
@@ -212,7 +212,7 @@ struct EventDetailView: View {
                         }
                     }
                     if !links.isEmpty {
-                        Fact(symbol: "link", label: links.count == 1 ? "Link" : "Links") {
+                        FactRow(symbol: "link", label: links.count == 1 ? "Link" : "Links") {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(links, id: \.url) { link in
                                     let host = link.url.host() ?? link.url.absoluteString
@@ -225,12 +225,12 @@ struct EventDetailView: View {
                         }
                     }
                     if !sponsors.isEmpty {
-                        Fact(symbol: "star", label: sponsors.count == 1 ? "Sponsor" : "Sponsors") {
+                        FactRow(symbol: "star", label: sponsors.count == 1 ? "Sponsor" : "Sponsors") {
                             Text(sponsors.joined(separator: ", ")).textSelection(.enabled)
                         }
                     }
                     if let printed = event.datePrinted {
-                        Fact(symbol: "text.quote", label: "As printed") { Text(printed).textSelection(.enabled) }
+                        FactRow(symbol: "text.quote", label: "As printed") { Text(printed).textSelection(.enabled) }
                     }
                 }
             }
@@ -258,50 +258,8 @@ struct EventDetailView: View {
         }
         .buttonStyle(.plain)
     }
-
-    private func statusSymbol(_ event: FlyerEvent) -> String {
-        switch event.state {
-        case .onCalendar: return "checkmark.circle.fill"
-        case .queued: return "clock"
-        case .needsReview: return "exclamationmark.circle"
-        case .deleted, .removedInCalendar: return "trash"
-        default: return "calendar"
-        }
-    }
-
-    private func statusText(_ event: FlyerEvent) -> String {
-        switch event.state {
-        case .onCalendar: return "On your calendar"
-        case .queued: return "Waiting for a calendar"
-        case .needsReview: return "Waiting for you to check it"
-        case .deleted: return "Deleted. Restore it to bring it back."
-        case .removedInCalendar: return "Removed in Calendar. Restore it to bring it back."
-        default: return "Not on your calendar"
-        }
-    }
 }
 
-/// One labeled line in an event's card.
-struct Fact<Value: View>: View {
-    let symbol: String
-    let label: String
-    @ViewBuilder let value: () -> Value
-
-    var body: some View {
-        // The icon centers on the label and the first line of the value together.
-        HStack(alignment: .factCenter, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                FactLabel(text: label, spacing: 2)
-                value()
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// A flyer's photos full screen, swiping between them when there are several.
-/// Pinch to zoom, drag to move, double-tap to zoom in or back out.
 struct PhotoPager: View {
     let sources: [PhoneImageSource]
     /// The small preview, shown at once while the first photo loads.
@@ -488,91 +446,17 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
 }
 
 /// Changes an event here and in Calendar. Your edit counts as checking it.
+/// Editing an event on the iPhone, in a sheet with its own title bar.
 struct PhoneEditEventView: View {
     @ObservedObject var engine: FlyersEngine
     let event: FlyerEvent
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var start = Date()
-    @State private var hasTime = false
-    @State private var hasEndTime = false
-    @State private var end = Date()
-    @State private var location = ""
-    @State private var link = ""
-    @State private var details = ""
-    @State private var linkError: String?
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $name)
-                    TextField("Location", text: $location)
-                }
-                Section {
-                    DatePicker("Date", selection: $start, displayedComponents: .date)
-                    Toggle("Has a start time", isOn: $hasTime.animation())
-                    if hasTime {
-                        DatePicker("Start", selection: $start, displayedComponents: .hourAndMinute)
-                        Toggle("Has an end time", isOn: $hasEndTime.animation())
-                        if hasEndTime {
-                            DatePicker("End", selection: $end, displayedComponents: .hourAndMinute)
-                        }
-                    }
-                }
-                Section {
-                    TextField("Main link", text: $link)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if let linkError {
-                        Text(linkError).font(.caption).foregroundStyle(.red)
-                    }
-                    TextField("Details", text: $details, axis: .vertical).lineLimit(3...8)
-                }
-            }
-            .navigationTitle("Edit Event")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
-            }
-            .onAppear(perform: load)
+            EventEditor(engine: engine, event: event)
+                .navigationTitle("Edit Event")
+                .navigationBarTitleDisplayMode(.inline)
         }
-    }
-
-    private func load() {
-        name = event.name
-        location = event.location ?? ""
-        link = event.url ?? ""
-        details = event.details ?? ""
-        hasTime = event.startTime != nil
-        hasEndTime = event.endTime != nil
-        start = CalendarService.times(for: event)?.start ?? Date()
-        end = CalendarService.times(for: event)?.end ?? start
-    }
-
-    private func save() {
-        let trimmedLink = link.trimmingCharacters(in: .whitespaces)
-        let url = Ingest.normalizedURL(trimmedLink)
-        if !trimmedLink.isEmpty && url == nil {
-            linkError = "Enter a web address, such as example.org"
-            return
-        }
-        let format = { (date: Date) -> String in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-            return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        }
-        engine.edit(event.id) {
-            $0.name = name.isEmpty ? event.name : name
-            $0.startDay = Day(date: start)
-            $0.startTime = hasTime ? format(start) : nil
-            $0.endTime = hasTime && hasEndTime ? format(end) : nil
-            $0.location = location.isEmpty ? nil : location
-            $0.setMainLink(url)
-            $0.details = details.isEmpty ? nil : details
-        }
-        dismiss()
     }
 }
 

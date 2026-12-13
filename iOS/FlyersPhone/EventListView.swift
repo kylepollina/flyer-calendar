@@ -82,7 +82,7 @@ struct EventListView: View {
         }
         .fullScreenCover(isPresented: $model.isShowingSetup, onDismiss: model.setupClosed) { PhoneSetupView(model: model, engine: engine) }
         .confirmingDelete($model.pendingDelete, engine: engine, perform: model.delete)
-        .photoDeletePrompt(model: model, engine: engine)
+        .photoDeletePrompt($model.orphanedFlyers, engine: engine)
         .sensoryFeedback(.success, trigger: engine.lastDeletedIDs) { _, new in !new.isEmpty }
     }
 
@@ -374,44 +374,5 @@ struct Thumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.primary.opacity(0.12)) }
         .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    /// After deleting a photo's last event, offers to delete the photo too.
-    func photoDeletePrompt(model: PhoneModel, engine: FlyersEngine) -> some View {
-        modifier(PhotoDeletePrompt(model: model, engine: engine))
-    }
-}
-
-private struct PhotoDeletePrompt: ViewModifier {
-    @ObservedObject var model: PhoneModel
-    let engine: FlyersEngine
-
-    private var count: Int { model.orphanedFlyers.reduce(0) { $0 + $1.allAssetIDs.count } }
-
-    private var message: String {
-        let it = count == 1 ? "it" : "them"
-        let start = "No other events in Flyers come from \(it)."
-        if model.orphanedFlyers.contains(where: \.mayBeInLibrary) {
-            return start + " Photos keeps deleted photos in Recently Deleted for 30 days."
-        }
-        return start + " Flyers has the only copy, so \(it) can't be recovered."
-    }
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog(
-            count == 1 ? "Delete the photo too?" : "Delete the \(count) photos too?",
-            isPresented: Binding(get: { !model.orphanedFlyers.isEmpty }, set: { if !$0 { model.orphanedFlyers = [] } }),
-            titleVisibility: .visible
-        ) {
-            Button(count == 1 ? "Delete Photo" : "Delete Photos", role: .destructive) {
-                let ids = model.orphanedFlyers.map(\.id)
-                Task { await engine.deletePhotos(of: ids) }
-            }
-            Button(count == 1 ? "Keep Photo" : "Keep Photos", role: .cancel) {}
-        } message: {
-            Text(message)
-        }
     }
 }

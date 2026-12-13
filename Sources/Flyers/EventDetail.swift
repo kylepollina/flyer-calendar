@@ -80,7 +80,7 @@ struct EventDetail: View {
                     .foregroundStyle(.primary.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                Label(statusText, systemImage: statusSymbol)
+                Label(EventFormat.status(event).text, systemImage: EventFormat.status(event).symbol)
                     .font(.callout)
                     .foregroundStyle(event.state == .onCalendar ? AnyShapeStyle(.green) : AnyShapeStyle(.primary.opacity(0.8)))
                     .padding(.top, 2)
@@ -234,25 +234,4 @@ struct EventDetail: View {
     }
 
     private var photoCoordinate: CLLocationCoordinate2D? { flyer?.coordinate }
-
-    private var statusSymbol: String {
-        switch event.state {
-        case .onCalendar: return "checkmark.circle.fill"
-        case .queued: return "clock"
-        case .needsReview: return "exclamationmark.circle"
-        case .deleted, .removedInCalendar: return "trash"
-        default: return "calendar"
-        }
-    }
-
-    private var statusText: String {
-        switch event.state {
-        case .onCalendar: return "On your calendar"
-        case .queued: return "Waiting for a calendar"
-        case .needsReview: return "Waiting for you to check it"
-        case .deleted: return "Deleted. Restore it to bring it back."
-        case .removedInCalendar: return "Removed in Calendar. Restore it to bring it back."
-        default: return "Not on your calendar"
-        }
-    }
 }

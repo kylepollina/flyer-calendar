@@ -48,18 +48,7 @@ struct MainView: View {
                 TourView { model.tourClosed() }
             }
             .confirmingDelete($pendingDelete, engine: engine, perform: performDelete)
-            .confirmationDialog(
-                photoCount == 1 ? "Delete the photo too?" : "Delete the \(photoCount) photos too?",
-                isPresented: Binding(get: { !orphanedFlyers.isEmpty }, set: { if !$0 { orphanedFlyers = [] } })
-            ) {
-                Button(photoCount == 1 ? "Delete Photo" : "Delete Photos", role: .destructive) {
-                    let ids = orphanedFlyers.map(\.id)
-                    Task { await engine.deletePhotos(of: ids) }
-                }
-                Button(photoCount == 1 ? "Keep Photo" : "Keep Photos", role: .cancel) {}
-            } message: {
-                Text(photoDeleteMessage)
-            }
+            .photoDeletePrompt($orphanedFlyers, engine: engine)
     }
 
     @ViewBuilder private var window: some View {
@@ -299,17 +288,6 @@ struct MainView: View {
         let flyers = engine.flyersOnlyUsedBy(ids)
         engine.delete(ids)
         orphanedFlyers = flyers
-    }
-
-    private var photoCount: Int { orphanedFlyers.reduce(0) { $0 + $1.allAssetIDs.count } }
-
-    private var photoDeleteMessage: String {
-        let it = photoCount == 1 ? "it" : "them"
-        let start = "No other events in Flyers come from \(it)."
-        if orphanedFlyers.contains(where: \.mayBeInLibrary) {
-            return start + " Photos keeps deleted photos in Recently Deleted for 30 days."
-        }
-        return start + " Flyers has the only copy, so \(it) can't be recovered."
     }
 
     // MARK: Photos

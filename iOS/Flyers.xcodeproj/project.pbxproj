@@ -16,6 +16,7 @@
 		F10000000000000000000017 /* DeleteConfirmation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018 /* DeleteConfirmation.swift */; };
 		F10000000000000000000019 /* SettingsShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001A /* SettingsShared.swift */; };
 		F1000000000000000000001B /* Thumbnails.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001C /* Thumbnails.swift */; };
+		F1000000000000000000001D /* EventEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001E /* EventEditor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 		F10000000000000000000018 /* DeleteConfirmation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeleteConfirmation.swift; path = ../Sources/Flyers/DeleteConfirmation.swift; sourceTree = "<group>"; };
 		F1000000000000000000001A /* SettingsShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsShared.swift; path = ../Sources/Flyers/SettingsShared.swift; sourceTree = "<group>"; };
 		F1000000000000000000001C /* Thumbnails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Thumbnails.swift; path = ../Sources/Flyers/Thumbnails.swift; sourceTree = "<group>"; };
+		F1000000000000000000001E /* EventEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EventEditor.swift; path = ../Sources/Flyers/EventEditor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -93,6 +95,7 @@
 				F10000000000000000000018 /* DeleteConfirmation.swift */,
 				F1000000000000000000001A /* SettingsShared.swift */,
 				F1000000000000000000001C /* Thumbnails.swift */,
+				F1000000000000000000001E /* EventEditor.swift */,
 			);
 			name = "Shared with the Mac app";
 			sourceTree = "<group>";
@@ -216,6 +219,7 @@
 				F10000000000000000000017 /* DeleteConfirmation.swift in Sources */,
 				F10000000000000000000019 /* SettingsShared.swift in Sources */,
 				F1000000000000000000001B /* Thumbnails.swift in Sources */,
+				F1000000000000000000001D /* EventEditor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

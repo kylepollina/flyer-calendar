@@ -37,25 +37,3 @@ struct FlyerPoster: View {
             .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
     }
 }
-
-/// One labeled line in an event's card.
-struct FactRow<Value: View>: View {
-    let symbol: String
-    let label: String
-    @ViewBuilder let value: () -> Value
-
-    var body: some View {
-        // The icon centers on the label and the first line of the value together.
-        HStack(alignment: .factCenter, spacing: 12) {
-            Image(systemName: symbol)
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                FactLabel(text: label, spacing: 2)
-                value()
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
