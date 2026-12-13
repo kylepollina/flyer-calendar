@@ -109,6 +109,9 @@ struct EventsMap: View {
         }
         // No built-in compass or zoom buttons, as on the iPhone. Scroll or pinch to zoom.
         .mapControls {}
+        // The map never sets the pointer itself, so one left over from the sidebar's edge, like the
+        // resize arrows, would stay until the next click. Coming onto the map resets it.
+        .onHover { inside in if inside { NSCursor.arrow.set() } }
         // Clicking anywhere else on the map closes an open pin's card.
         .onTapGesture {
             guard !selectedEvents.isEmpty else { return }

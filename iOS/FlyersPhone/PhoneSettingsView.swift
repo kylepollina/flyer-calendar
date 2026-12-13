@@ -5,8 +5,7 @@ struct PhoneSettingsView: View {
     @ObservedObject var model: PhoneModel
     @ObservedObject var engine: FlyersEngine
     @Environment(\.dismiss) private var dismiss
-    @State private var isMovingPhotos = false
-    @State private var isConfirmingClear = false
+    @State private var isScanningOlderPhotos = false
 
     private func binding<Value>(_ path: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
         Binding(get: { engine.document.settings[keyPath: path] }, set: { value in engine.updateSettings { $0[keyPath: path] = value } })
@@ -31,18 +30,23 @@ struct PhoneSettingsView: View {
                         Text("Flyers needs a little more before it can put events on your calendar.")
                     }
                 }
+                // Same categories, in the same order, as the Mac's Settings.
                 Section {
-                    page("Calendar", symbol: "calendar", color: .red, value: calendarName) { calendarSection }
-                    page("Scanning", symbol: "viewfinder", color: .blue, value: model.scansHere ? "On" : "Off") { scanningSection }
-                    page("Reading Flyers", symbol: "text.viewfinder", color: .purple, value: model.hasAPIKey ? "Claude" : "Needs a key") {
+                    SettingsPageRow(title: "Calendar", symbol: "calendar", color: .red, value: calendarName) { calendarSection }
+                    SettingsPageRow(title: "Scanning", symbol: "viewfinder", color: .blue, value: model.scansHere ? "On" : "Off") { scanningSection }
+                    SettingsPageRow(title: "Reading Flyers", symbol: "text.viewfinder", color: .purple, value: model.hasAPIKey ? "Claude" : "Needs a key") {
                         keySection
                         spendingSection
                     }
                 }
                 Section {
-                    page("Photos", symbol: "photo.on.rectangle", color: .orange, value: savedPhotosValue) { photosSection }
-                    page("Maps", symbol: "map", color: .green, value: mapsApp.title) { mapsSection }
-                    page("iCloud Sync", symbol: "icloud", color: .cyan, value: model.cloudSync == nil ? "Off" : "On") {
+                    SettingsPageRow(title: "Data", symbol: "externaldrive", color: .orange, value: savedPhotosValue) {
+                        DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
+                    }
+                    SettingsPageRow(title: "Maps", symbol: "map", color: .green, value: mapsApp.title) {
+                        Section { MapsAppPicker() }
+                    }
+                    SettingsPageRow(title: "iCloud Sync", symbol: "icloud", color: .cyan, value: model.cloudSync == nil ? "Off" : "On") {
                         SyncSection(cloudSync: model.cloudSync)
                     }
                 }
@@ -53,52 +57,24 @@ struct PhoneSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.fontWeight(.semibold) }
             }
         }
+        .sheet(isPresented: $isScanningOlderPhotos) {
+            OlderPhotosScan(engine: engine, canScan: model.canScan)
+                .presentationDetents([.medium])
+        }
     }
 
     @AppStorage(MapsApp.key) private var mapsApp = MapsApp.system
 
-    /// A row with a colored icon and its current value, opening a page of settings.
-    private func page<Content: View>(
-        _ title: String, symbol: String, color: Color, value: String, @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        NavigationLink {
-            Form { content() }
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            LabeledContent {
-                Text(value)
-            } label: {
-                Label {
-                    Text(title)
-                } icon: {
-                    Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 29, height: 29)
-                        .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-            }
-        }
-    }
-
     private var calendarName: String {
         guard model.hasCalendarAccess else { return "No access" }
         let id = engine.document.settings.calendarID
-        return model.calendarService.writableCalendars().first { $0.id == id }?.title ?? "Not chosen"
+        let calendars = model.calendarService.writableCalendars()
+        return calendars.first { $0.id == id }?.label(among: calendars) ?? "Not chosen"
     }
 
     private var savedPhotosValue: String {
         let count = engine.savedPhotoNames.count
-        return count == 0 ? "None saved" : "\(count) saved"
-    }
-
-    private var mapsSection: some View {
-        Section {
-            MapsAppPicker()
-        } footer: {
-            Text("Where an event's place opens when you tap its map. Device Default uses the maps app your iPhone opens map links in.")
-        }
+        return count == 0 ? "No photos" : "\(count) \(count == 1 ? "photo" : "photos")"
     }
 
     private var spendingSection: some View {
@@ -138,10 +114,12 @@ struct PhoneSettingsView: View {
         Section {
             Toggle("Scan photos on this iPhone", isOn: $model.scansHere)
             if model.scansHere {
-                DatePicker("Photos taken since", selection: binding(\.scanStartDate), displayedComponents: .date)
-                Toggle("Include screenshots", isOn: binding(\.includeScreenshots))
+                Toggle("Scan screenshots", isOn: binding(\.includeScreenshots))
+                Toggle("Delete flyer photos after scanning", isOn: binding(\.removesPhotosFromLibrary))
                 Button("Scan Now") { Task { await model.scanNow() } }
                     .disabled(!model.canScan || engine.isScanning)
+                Button("Scan Older Photos…") { isScanningOlderPhotos = true }
+                    .disabled(engine.isScanning)
             }
             if model.scansHere && !model.hasPhotoAccess {
                 Button("Allow Access to Photos") { Task { await model.requestPhotoAccess() } }
@@ -154,52 +132,12 @@ struct PhoneSettingsView: View {
         } header: {
             Text("Scanning")
         } footer: {
-            Text(model.cloudSync == nil
-                ? "Leave this off while Flyers on your Mac is scanning. Until the two sync, each would read the same photos and add the same events to your calendar."
-                : "With sync on, your iPhone and Mac share what they've read, so each photo is read once, by whichever device gets to it first.")
-        }
-    }
-
-    private var photosSection: some View {
-        let saved = engine.savedPhotoNames
-        let inLibrary = engine.flyersStillInLibrary
-        let past = engine.flyersWithOnlyPastEvents()
-        return Section {
-            Toggle("Move flyer photos out of Photos", isOn: binding(\.removesPhotosFromLibrary))
-            LabeledContent("Saved in Flyers") {
-                Text(saved.isEmpty
-                    ? "None"
-                    : "\(saved.count) \(saved.count == 1 ? "photo" : "photos"), \(ByteCountFormatter.string(fromByteCount: engine.store.photosSize(saved), countStyle: .file))")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.cloudSync == nil
+                    ? "Leave this off while Flyers on your Mac is scanning. Until the two sync, each would read the same photos and add the same events to your calendar."
+                    : "With sync on, your iPhone and Mac share what they've read, so each photo is read once, by whichever device gets to it first.")
+                if model.scansHere { ScanningFooter(settings: engine.document.settings) }
             }
-            .confirmationDialog(
-                "Delete the saved photos of \(past.count) past \(past.count == 1 ? "flyer" : "flyers")?",
-                isPresented: $isConfirmingClear,
-                titleVisibility: .visible
-            ) {
-                Button("Delete Photos", role: .destructive) { engine.deleteSavedPhotos(of: past.map(\.id)) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The events and small previews stay. Photos moved out of your library can't be recovered.")
-            }
-            if !inLibrary.isEmpty && model.hasPhotoAccess {
-                Button(isMovingPhotos ? "Removing…" : "Remove \(inLibrary.count) \(inLibrary.count == 1 ? "Flyer" : "Flyers") from Photos") {
-                    isMovingPhotos = true
-                    Task {
-                        await engine.moveOlderPhotosIntoFlyers()
-                        isMovingPhotos = false
-                    }
-                }
-                .disabled(isMovingPhotos || engine.isScanning)
-            }
-            if !past.isEmpty {
-                Button("Delete Photos of \(past.count) Past \(past.count == 1 ? "Flyer" : "Flyers")…", role: .destructive) {
-                    isConfirmingClear = true
-                }
-            }
-        } header: {
-            Text("Photos")
-        } footer: {
-            Text("Flyers keeps its own copy of every flyer photo, so deleting one from Photos never touches its events.")
         }
     }
 
@@ -231,9 +169,7 @@ struct CalendarChooser: View {
             set: { model.chooseCalendar($0) }
         )) {
             Text("Choose…").tag(String?.none)
-            ForEach(calendars) { choice in
-                Text(choice.title).tag(String?.some(choice.id))
-            }
+            CalendarOptions(calendars: calendars)
         }
         if !calendars.contains(where: { $0.title == CalendarService.defaultCalendarName }) {
             Button("Make a “\(CalendarService.defaultCalendarName)” Calendar") { model.createFlyersCalendar() }

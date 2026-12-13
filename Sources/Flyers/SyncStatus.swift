@@ -27,15 +27,24 @@ private struct SyncStatusRows: View {
     @ObservedObject var cloudSync: CloudSync
     @State private var isSyncing = false
 
+    private var statusKey: String {
+        "\(cloudSync.lastError ?? "")|\(cloudSync.lastSyncAt?.timeIntervalSince1970 ?? 0)"
+    }
+
     var body: some View {
         LabeledContent("iCloud") {
-            if let error = cloudSync.lastError {
-                Text(error).foregroundStyle(.red)
-            } else if let last = cloudSync.lastSyncAt {
-                Text("Synced \(last.formatted(.relative(presentation: .named)))")
-            } else {
-                Text("Waiting to sync")
+            Group {
+                if let error = cloudSync.lastError {
+                    Text(error).foregroundStyle(.red)
+                } else if let last = cloudSync.lastSyncAt {
+                    Text("Synced \(last.formatted(.relative(presentation: .named)))")
+                } else {
+                    Text("Waiting to sync")
+                }
             }
+            // A fresh view for each new status. On the Mac, Settings is built ahead of time and
+            // kept hidden, and a status that changed while hidden could come back drawn upside down.
+            .id(statusKey)
         }
         Button(isSyncing ? "Syncing…" : "Sync Now") {
             isSyncing = true

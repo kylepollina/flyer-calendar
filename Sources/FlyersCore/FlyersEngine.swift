@@ -89,7 +89,10 @@ public final class FlyersEngine: ObservableObject {
     /// pays for the same photo twice.
     ///
     /// Scans you start yourself clear a pause. Automatic ones respect it.
-    public func scan(manual: Bool = true) async {
+    ///
+    /// With `range`, it looks at photos taken in that span instead of new ones, for going back
+    /// over older photos. Photos already read are skipped either way.
+    public func scan(manual: Bool = true, range: DateInterval? = nil) async {
         guard !isScanning else { return }
         if !manual && isPaused { return }
         guard let key = readingKey() else {
@@ -110,7 +113,8 @@ public final class FlyersEngine: ObservableObject {
         flushQueue()
 
         let settings = document.settings
-        let found = await photos.candidates(since: settings.scanStartDate, includeScreenshots: settings.includeScreenshots)
+        let found = await photos.candidates(since: range?.start ?? settings.scanStartDate, includeScreenshots: settings.includeScreenshots)
+            .filter { range == nil || $0.takenAt < range!.end }
         cloudIDs = photos.cloudIDs(forLocal: found.map(\.id))
         let pending = found.filter { isPending($0.id) }
 
@@ -126,7 +130,7 @@ public final class FlyersEngine: ObservableObject {
             // A scheduled scan leaves a burst you may still be adding to, so it's read whole later.
             if !manual && PhotoGrouping.mayStillGrow(group, now: Date()) { continue }
             // A start date changed during the scan applies right away.
-            let group = group.filter { $0.takenAt >= document.settings.scanStartDate }
+            let group = range == nil ? group.filter { $0.takenAt >= document.settings.scanStartDate } : group
             if group.isEmpty { continue }
             scanProgress = group.count == 1
                 ? "Checking photo \(first) of \(pending.count)"
@@ -184,6 +188,13 @@ public final class FlyersEngine: ObservableObject {
     }
 
     public var isPaused: Bool { document.scanPaused == true }
+
+    /// How many photos taken in a span haven't been read yet, shown before scanning older photos.
+    public func unreadPhotoCount(in range: DateInterval) async -> Int {
+        await photos.candidates(since: range.start, includeScreenshots: document.settings.includeScreenshots)
+            .filter { $0.takenAt < range.end && isPending($0.id) }
+            .count
+    }
 
     /// iCloud Photos' cross-device IDs for the photos in the current scan, by local ID.
     private var cloudIDs: [String: String] = [:]

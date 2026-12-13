@@ -45,9 +45,7 @@ struct CalendarPicker: View {
                 set: { model.chooseCalendar($0) }
             )) {
                 Text("Choose a calendar").tag(String?.none)
-                ForEach(model.calendarService.writableCalendars()) { choice in
-                    Text(choice.title).tag(String?.some(choice.id))
-                }
+                CalendarOptions(calendars: model.calendarService.writableCalendars())
             }
             Button("Create a Flyers calendar") {
                 do {
@@ -92,7 +90,7 @@ struct SetupView: View {
                                 .font(.callout)
                         }
                         SetupStep(symbol: "photo.fill", title: "Photos", done: model.hasPhotoAccess) {
-                            Text("Only photos taken from today onward are checked. You can change this in Settings.")
+                            Text("Only photos taken from today onward are checked. To go back further, use Scan Older Photos in Settings.")
                                 .foregroundStyle(.primary.opacity(0.75))
                             Button("Allow access to Photos") { Task { await model.requestPhotoAccess() } }
                                 .glassButton(prominent: true)
@@ -169,55 +167,10 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var engine: FlyersEngine
     @State private var pageWidth: CGFloat = 0
-    @State private var isMovingPhotos = false
-    @State private var isConfirmingClear = false
+    @State private var isScanningOlderPhotos = false
+    @AppStorage(MapsApp.key) private var mapsApp = MapsApp.system
 
     private var settings: AppSettings { engine.document.settings }
-
-    private var photosSection: some View {
-        let saved = engine.savedPhotoNames
-        let older = engine.flyersStillInLibrary
-        let past = engine.flyersWithOnlyPastEvents()
-        return Section {
-            Toggle("Move flyer photos out of Photos", isOn: binding(\.removesPhotosFromLibrary))
-            LabeledContent("Saved in Flyers") {
-                Text(saved.isEmpty
-                    ? "None"
-                    : "\(saved.count) \(saved.count == 1 ? "photo" : "photos"), \(ByteCountFormatter.string(fromByteCount: engine.store.photosSize(saved), countStyle: .file))")
-            }
-            if !older.isEmpty {
-                LabeledContent("\(older.count) \(older.count == 1 ? "flyer's photo is" : "flyers' photos are") still in Photos") {
-                    Button(isMovingPhotos ? "Removing…" : "Remove from Photos") {
-                        isMovingPhotos = true
-                        Task {
-                            await engine.moveOlderPhotosIntoFlyers()
-                            isMovingPhotos = false
-                        }
-                    }
-                    .disabled(isMovingPhotos || engine.isScanning)
-                }
-            }
-            LabeledContent("Photos of past events") {
-                Button("Delete \(past.count)…") { isConfirmingClear = true }
-                    .disabled(past.isEmpty)
-            }
-            .confirmationDialog(
-                "Delete the saved photos of \(past.count) past \(past.count == 1 ? "flyer" : "flyers")?",
-                isPresented: $isConfirmingClear
-            ) {
-                Button("Delete Photos", role: .destructive) { engine.deleteSavedPhotos(of: past.map(\.id)) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The events and small previews stay. Photos moved out of your library can't be recovered.")
-            }
-        } header: {
-            Text("Photos")
-        } footer: {
-            Text("Flyers keeps its own copy of every flyer photo, so deleting one from Photos never touches its events. With this on, new flyers' originals move to Recently Deleted in Photos after each scan, and Photos asks you to confirm.")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
 
     private func binding<Value>(_ path: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
         Binding(
@@ -226,114 +179,166 @@ struct SettingsView: View {
         )
     }
 
+    /// Like the iPhone: a short list of categories, each with its current value, opening a page of
+    /// its own. Same categories in the same order, plus General for what only the Mac has.
     var body: some View {
-        Form {
-            Section("Calendar") {
-                if model.hasCalendarAccess {
-                    CalendarPicker(model: model, engine: engine)
-                } else {
-                    Button("Allow access to Calendar") { Task { await model.requestCalendarAccess() } }
-                }
-                Picker("Alert", selection: binding(\.alertMinutesBefore)) {
-                    Text("None").tag(0)
-                    Text("1 hour before").tag(60)
-                    Text("3 hours before").tag(180)
-                    Text("1 day before").tag(1440)
-                    Text("2 days before").tag(2880)
-                }
-            }
-            Section {
-                Picker("Check for new photos", selection: Binding(
-                    get: { settings.scanIntervalMinutes },
-                    set: { value in
-                        engine.updateSettings { $0.scanIntervalMinutes = value }
-                        model.scheduleScans()
+        NavigationStack {
+            Form {
+                Section {
+                    SettingsPageRow(title: "Calendar", symbol: "calendar", color: .red, value: calendarName) { calendarSection }
+                    SettingsPageRow(title: "Scanning", symbol: "viewfinder", color: .blue, value: scanningValue) { scanningSection }
+                    SettingsPageRow(title: "Reading Flyers", symbol: "text.viewfinder", color: .purple, value: model.hasAPIKey ? "Claude" : "Needs a key") {
+                        keySection
+                        spendingSection
                     }
-                )) {
-                    Text("Every 30 minutes").tag(30)
-                    Text("Every hour").tag(60)
-                    Text("Every 3 hours").tag(180)
-                    Text("Every 6 hours").tag(360)
-                    Text("Once a day").tag(1440)
                 }
-                DatePicker("Check photos taken since", selection: binding(\.scanStartDate), displayedComponents: .date)
-                Toggle("Include screenshots", isOn: binding(\.includeScreenshots))
-                if !model.hasPhotoAccess {
-                    Button("Allow access to Photos") { Task { await model.requestPhotoAccess() } }
+                Section {
+                    SettingsPageRow(title: "Data", symbol: "externaldrive", color: .orange, value: savedPhotosValue) {
+                        DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
+                    }
+                    SettingsPageRow(title: "Maps", symbol: "map", color: .green, value: mapsApp.title) {
+                        Section { MapsAppPicker() }
+                    }
+                    SettingsPageRow(title: "iCloud Sync", symbol: "icloud", color: .cyan, value: model.cloudSync == nil ? "Off" : "On") {
+                        SyncSection(cloudSync: model.cloudSync)
+                    }
                 }
-            } header: {
-                Text("Scanning")
-            } footer: {
-                if settings.includeScreenshots {
-                    Text("Screenshots that mention dates are sent to the Anthropic API, and they can include private things like messages.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Section {
+                    SettingsPageRow(title: "General", symbol: "gearshape", color: .gray, value: model.launchesAtLogin ? "Starts at login" : "") {
+                        generalSection
+                    }
                 }
             }
-            // Same categories, in the same order, as the iPhone's Settings.
-            Section {
-                LabeledContent("Status", value: model.hasAPIKey ? "Saved in your Keychain" : "Not set")
-                APIKeyField(model: model)
-                if model.hasAPIKey {
-                    Button("Remove key", role: .destructive) { model.removeAPIKey() }
-                }
-            } header: {
-                Text("Reading flyers")
-            } footer: {
-                Text("Flyers reads flyers with Claude, using your own Anthropic API key. It syncs to your other devices through iCloud Keychain.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Section {
-                LabeledContent("This month", value: engine.spendThisMonth.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
-                Picker("Monthly limit", selection: binding(\.monthlySpendLimit)) {
-                    Text("$0.50").tag(0.5)
-                    Text("$1").tag(1.0)
-                    Text("$5").tag(5.0)
-                    Text("$20").tag(20.0)
-                }
-            } header: {
-                Text("Spending")
-            } footer: {
-                Text("Scanning pauses when the limit is reached. This is the app's own estimate, so check the Anthropic Console for exact billing.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            photosSection
-            Section {
-                MapsAppPicker()
-            } header: {
-                Text("Maps")
-            } footer: {
-                Text("Where an event's place opens when you click its map. Device Default uses the maps app your Mac opens map links in.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            SyncSection(cloudSync: model.cloudSync)
-            Section("General") {
-                Toggle("Start at login", isOn: Binding(
-                    get: { model.launchesAtLogin },
-                    set: { model.setLaunchAtLogin($0) }
-                ))
-                if let error = model.launchAtLoginError {
-                    Text(error).font(.caption).foregroundStyle(.red)
-                }
-            }
-            Section("Help") {
-                LabeledContent("Welcome tour") {
-                    Button("Show Tour…") { model.isShowingTour = true }
-                }
-            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // Margins rather than a narrower frame, so the scroll view still reaches the window's
+            // edges and the toolbar's blur runs all the way across.
+            .contentMargins(.horizontal, max(0, (pageWidth - 640) / 2), for: .scrollContent)
+            .navigationTitle("Settings")
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        // Margins rather than a narrower frame, so the scroll view still reaches the window's
-        // edges and the toolbar's blur runs all the way across.
-        .contentMargins(.horizontal, max(0, (pageWidth - 640) / 2), for: .scrollContent)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
         .background { SetupBackdrop() }
-        .navigationTitle("Settings")
+        .sheet(isPresented: $isScanningOlderPhotos) {
+            OlderPhotosScan(engine: engine, canScan: model.hasAPIKey && model.hasPhotoAccess)
+        }
         .onAppear { model.refreshAccess() }
+    }
+
+    private var calendarName: String {
+        guard model.hasCalendarAccess else { return "No access" }
+        let calendars = model.calendarService.writableCalendars()
+        return calendars.first { $0.id == settings.calendarID }?.label(among: calendars) ?? "Not chosen"
+    }
+
+    private var scanningValue: String {
+        switch settings.scanIntervalMinutes {
+        case 30: return "Every 30 minutes"
+        case 60: return "Every hour"
+        case 1440: return "Once a day"
+        case let minutes: return "Every \(minutes / 60) hours"
+        }
+    }
+
+    private var savedPhotosValue: String {
+        let count = engine.savedPhotoNames.count
+        return count == 0 ? "No photos" : "\(count) \(count == 1 ? "photo" : "photos")"
+    }
+
+    private var calendarSection: some View {
+        Section {
+            if model.hasCalendarAccess {
+                CalendarPicker(model: model, engine: engine)
+            } else {
+                Button("Allow access to Calendar") { Task { await model.requestCalendarAccess() } }
+            }
+            Picker("Alert", selection: binding(\.alertMinutesBefore)) {
+                Text("None").tag(0)
+                Text("1 hour before").tag(60)
+                Text("3 hours before").tag(180)
+                Text("1 day before").tag(1440)
+                Text("2 days before").tag(2880)
+            }
+        }
+    }
+
+    private var scanningSection: some View {
+        Section {
+            Picker("Check for new photos", selection: Binding(
+                get: { settings.scanIntervalMinutes },
+                set: { value in
+                    engine.updateSettings { $0.scanIntervalMinutes = value }
+                    model.scheduleScans()
+                }
+            )) {
+                Text("Every 30 minutes").tag(30)
+                Text("Every hour").tag(60)
+                Text("Every 3 hours").tag(180)
+                Text("Every 6 hours").tag(360)
+                Text("Once a day").tag(1440)
+            }
+            Toggle("Scan screenshots", isOn: binding(\.includeScreenshots))
+            Toggle("Delete flyer photos after scanning", isOn: binding(\.removesPhotosFromLibrary))
+            LabeledContent("Older photos") {
+                Button("Scan Older Photos…") { isScanningOlderPhotos = true }
+                    .disabled(engine.isScanning)
+            }
+            if !model.hasPhotoAccess {
+                Button("Allow access to Photos") { Task { await model.requestPhotoAccess() } }
+            }
+        } footer: {
+            ScanningFooter(settings: settings)
+        }
+    }
+
+    private var keySection: some View {
+        Section {
+            LabeledContent("Status", value: model.hasAPIKey ? "Saved in your Keychain" : "Not set")
+            APIKeyField(model: model)
+            if model.hasAPIKey {
+                Button("Remove key", role: .destructive) { model.removeAPIKey() }
+            }
+        } header: {
+            Text("Anthropic API key")
+        } footer: {
+            Text("Flyers reads flyers with Claude, using your own Anthropic API key. It syncs to your other devices through iCloud Keychain.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var spendingSection: some View {
+        Section {
+            LabeledContent("This month", value: engine.spendThisMonth.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
+            Picker("Monthly limit", selection: binding(\.monthlySpendLimit)) {
+                Text("$0.50").tag(0.5)
+                Text("$1").tag(1.0)
+                Text("$5").tag(5.0)
+                Text("$20").tag(20.0)
+            }
+        } header: {
+            Text("Spending")
+        } footer: {
+            Text("Scanning pauses when the limit is reached. This is Flyers' own estimate, so check the Anthropic Console for exact billing.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var generalSection: some View {
+        Section {
+            Toggle("Start at login", isOn: Binding(
+                get: { model.launchesAtLogin },
+                set: { model.setLaunchAtLogin($0) }
+            ))
+            if let error = model.launchAtLoginError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        }
+        Section {
+            LabeledContent("Welcome tour") {
+                Button("Show Tour…") { model.isShowingTour = true }
+            }
+        }
     }
 }
 

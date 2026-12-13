@@ -55,6 +55,37 @@ extension CalendarSyncing {
 public struct CalendarChoice: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
+    /// The account it belongs to, like "iCloud" or a Google address, so two calendars with the
+    /// same name in different accounts can be told apart.
+    public let account: String
+    /// Its color in Calendar, as red, green and blue from 0 to 1.
+    public let color: [Double]
+
+    public init(id: String, title: String, account: String = "", color: [Double] = [0.5, 0.5, 0.5]) {
+        self.id = id
+        self.title = title
+        self.account = account
+        self.color = color
+    }
+
+    /// Calendars under their accounts, as Calendar's own sidebar shows them: iCloud first, then
+    /// the rest by name, and each account's calendars by name.
+    public static func byAccount(_ calendars: [CalendarChoice]) -> [(account: String, calendars: [CalendarChoice])] {
+        let groups = Dictionary(grouping: calendars, by: \.account)
+        let order = groups.keys.sorted { a, b in
+            if (a == "iCloud") != (b == "iCloud") { return a == "iCloud" }
+            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+        return order.map { account in
+            (account, groups[account]!.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending })
+        }
+    }
+
+    /// Its name, with the account added when another calendar shares the name.
+    public func label(among calendars: [CalendarChoice]) -> String {
+        let shared = calendars.contains { $0.id != id && $0.title == title }
+        return shared && !account.isEmpty ? "\(title) (\(account))" : title
+    }
 }
 
 public enum CalendarError: Error, CustomStringConvertible {
@@ -97,7 +128,14 @@ public final class CalendarService: CalendarSyncing {
     public func writableCalendars() -> [CalendarChoice] {
         store.calendars(for: .event)
             .filter(\.allowsContentModifications)
-            .map { CalendarChoice(id: $0.calendarIdentifier, title: $0.title) }
+            .map { calendar in
+                let rgb = calendar.cgColor.flatMap { $0.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil) }?
+                    .components.map { Array($0.prefix(3)).map(Double.init) }
+                return CalendarChoice(
+                    id: calendar.calendarIdentifier, title: calendar.title,
+                    account: calendar.source?.title ?? "", color: rgb ?? [0.5, 0.5, 0.5]
+                )
+            }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 

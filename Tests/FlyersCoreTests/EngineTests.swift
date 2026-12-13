@@ -492,6 +492,35 @@ private func flyer(_ name: String = "Chess") -> ExtractionResult {
         #expect(engine.document.photos["p2"] == nil)
     }
 
+    @Test func scanningOlderPhotosReadsOnlyThatSpan() async {
+        let extractor = FakeExtractor { flyer() }
+        // Taken a day before the start date, and ten minutes apart from each other.
+        let (engine, _) = makeEngine(photos: ["p1", "p2", "p3"], extractor: extractor) {
+            $0.scanStartDate = Date().addingTimeInterval(86400)
+        }
+        let span = DateInterval(start: Date().addingTimeInterval(-60), end: Date().addingTimeInterval(900))
+        #expect(await engine.unreadPhotoCount(in: span) == 2)
+        await engine.scan(range: span)
+        #expect(extractor.calls == 2)
+        #expect(engine.document.photos["p3"] == nil)
+        // Already read, so a second pass over the same span reads nothing.
+        #expect(await engine.unreadPhotoCount(in: span) == 0)
+    }
+
+    @Test func calendarsGroupByAccountWithICloudFirst() {
+        let calendars = [
+            CalendarChoice(id: "1", title: "Personal", account: "me@gmail.com"),
+            CalendarChoice(id: "2", title: "Work", account: "iCloud"),
+            CalendarChoice(id: "3", title: "Personal", account: "iCloud"),
+            CalendarChoice(id: "4", title: "Club", account: "Another"),
+        ]
+        let groups = CalendarChoice.byAccount(calendars)
+        #expect(groups.map(\.account) == ["iCloud", "Another", "me@gmail.com"])
+        #expect(groups[0].calendars.map(\.id) == ["3", "2"])
+        #expect(calendars[0].label(among: calendars) == "Personal (me@gmail.com)")
+        #expect(calendars[1].label(among: calendars) == "Work")
+    }
+
     @Test func aLibrarySavedBeforePausingExistedStillLoads() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("flyers-\(UUID())", isDirectory: true)
         let store = DocumentStore(directory: directory)
