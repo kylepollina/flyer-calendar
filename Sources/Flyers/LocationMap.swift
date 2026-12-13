@@ -204,15 +204,9 @@ struct LocationMap: View {
             if let place {
                 VStack(alignment: .leading, spacing: 10) {
                     Button { open(place) } label: {
-                        Map(initialPosition: .region(MKCoordinateRegion(
-                            center: place.coordinate, latitudinalMeters: 900, longitudinalMeters: 900
-                        )), interactionModes: []) {
-                            Marker(place.name ?? location, coordinate: place.coordinate)
-                        }
-                        // The button takes every tap, so the map never pans or zooms.
-                        .allowsHitTesting(false)
-                        .frame(height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        MapPicture(coordinate: place.coordinate)
+                            .frame(height: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(alignment: .bottomTrailing) {
                             Label(mapsApp == .google ? "Open in Google Maps" : "Open in Maps", systemImage: "arrow.up.forward.app")
                                 .font(.caption.weight(.semibold))
@@ -249,6 +243,58 @@ struct LocationMap: View {
         case .apple: place.mapItem.openInMaps()
         case .google: if let url = place.googleMapsURL(directions: false) { openURL(url) }
         }
+    }
+}
+
+/// A still picture of the map around a place, with a pin in the middle. Drawn once, wider than the
+/// card ever gets, and cropped to fit, so resizing the page (like opening the sidebar) costs
+/// nothing; a live map redrew itself on every frame.
+private struct MapPicture: View {
+    let coordinate: CLLocationCoordinate2D
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var picture: PlatformImage?
+
+    /// Wide enough for the widest event page, at the card's height.
+    private static let size = CGSize(width: 1000, height: 180)
+
+    var body: some View {
+        ZStack {
+            Color.secondary.opacity(0.12)
+            if let picture {
+                Image(platformImage: picture)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .clipped()
+                    .transition(.opacity)
+            }
+            Image(systemName: "mappin.circle.fill")
+                .font(.system(size: 28))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .red)
+                .shadow(radius: 2, y: 1)
+        }
+        .animation(.easeOut(duration: 0.2), value: picture == nil)
+        .task(id: "\(coordinate.latitude),\(coordinate.longitude),\(colorScheme == .dark)") {
+            picture = await Self.draw(coordinate, dark: colorScheme == .dark)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func draw(_ coordinate: CLLocationCoordinate2D, dark: Bool) async -> PlatformImage? {
+        let options = MKMapSnapshotter.Options()
+        // 900 meters top to bottom, as wide as the picture's shape needs.
+        options.region = MKCoordinateRegion(
+            center: coordinate, latitudinalMeters: 900,
+            longitudinalMeters: 900 * size.width / size.height
+        )
+        options.size = size
+        #if canImport(AppKit)
+        options.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        #else
+        options.traitCollection = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        #endif
+        return try? await MKMapSnapshotter(options: options).start().image
     }
 }
 
