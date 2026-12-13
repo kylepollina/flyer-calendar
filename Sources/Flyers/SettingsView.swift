@@ -168,7 +168,6 @@ struct SettingsView: View {
     @ObservedObject var engine: FlyersEngine
     @State private var pageWidth: CGFloat = 0
     @State private var isScanningOlderPhotos = false
-    @AppStorage(MapsApp.key) private var mapsApp = MapsApp.system
 
     private var settings: AppSettings { engine.document.settings }
 
@@ -179,73 +178,35 @@ struct SettingsView: View {
         )
     }
 
-    /// Like the iPhone: a short list of categories, each with its current value, opening a page of
-    /// its own. Same categories in the same order, plus General for what only the Mac has.
+    /// Everything on one page, since the Mac has the room: the same categories, in the same order,
+    /// as the iPhone's list of pages, plus General for what only the Mac has.
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SettingsPageRow(title: "Calendar", symbol: "calendar", color: .red, value: calendarName) { calendarSection }
-                    SettingsPageRow(title: "Scanning", symbol: "viewfinder", color: .blue, value: scanningValue) { scanningSection }
-                    SettingsPageRow(title: "Reading Flyers", symbol: "text.viewfinder", color: .purple, value: model.hasAPIKey ? "Claude" : "Needs a key") {
-                        keySection
-                        spendingSection
-                    }
-                }
-                Section {
-                    SettingsPageRow(title: "Data", symbol: "externaldrive", color: .orange, value: savedPhotosValue) {
-                        DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
-                    }
-                    SettingsPageRow(title: "Maps", symbol: "map", color: .green, value: mapsApp.title) {
-                        Section { MapsAppPicker() }
-                    }
-                    SettingsPageRow(title: "iCloud Sync", symbol: "icloud", color: .cyan, value: model.cloudSync == nil ? "Off" : "On") {
-                        SyncSection(cloudSync: model.cloudSync)
-                    }
-                }
-                Section {
-                    SettingsPageRow(title: "General", symbol: "gearshape", color: .gray, value: model.launchesAtLogin ? "Starts at login" : "") {
-                        generalSection
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            // Margins rather than a narrower frame, so the scroll view still reaches the window's
-            // edges and the toolbar's blur runs all the way across.
-            .contentMargins(.horizontal, max(0, (pageWidth - 640) / 2), for: .scrollContent)
-            .navigationTitle("Settings")
+        Form {
+            calendarSection
+            scanningSection
+            keySection
+            spendingSection
+            DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
+            Section("Maps") { MapsAppPicker() }
+            SyncSection(cloudSync: model.cloudSync)
+            generalSection
         }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        // Margins rather than a narrower frame, so the scroll view still reaches the window's
+        // edges and the toolbar's blur runs all the way across.
+        .contentMargins(.horizontal, max(0, (pageWidth - 640) / 2), for: .scrollContent)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
         .background { SetupBackdrop() }
+        .navigationTitle("Settings")
         .sheet(isPresented: $isScanningOlderPhotos) {
             OlderPhotosScan(engine: engine, canScan: model.hasAPIKey && model.hasPhotoAccess)
         }
         .onAppear { model.refreshAccess() }
     }
 
-    private var calendarName: String {
-        guard model.hasCalendarAccess else { return "No access" }
-        let calendars = model.calendarService.writableCalendars()
-        return calendars.first { $0.id == settings.calendarID }?.label(among: calendars) ?? "Not chosen"
-    }
-
-    private var scanningValue: String {
-        switch settings.scanIntervalMinutes {
-        case 30: return "Every 30 minutes"
-        case 60: return "Every hour"
-        case 1440: return "Once a day"
-        case let minutes: return "Every \(minutes / 60) hours"
-        }
-    }
-
-    private var savedPhotosValue: String {
-        let count = engine.savedPhotoNames.count
-        return count == 0 ? "No photos" : "\(count) \(count == 1 ? "photo" : "photos")"
-    }
-
     private var calendarSection: some View {
-        Section {
+        Section("Calendar") {
             if model.hasCalendarAccess {
                 CalendarPicker(model: model, engine: engine)
             } else {
@@ -285,6 +246,8 @@ struct SettingsView: View {
             if !model.hasPhotoAccess {
                 Button("Allow access to Photos") { Task { await model.requestPhotoAccess() } }
             }
+        } header: {
+            Text("Scanning")
         } footer: {
             ScanningFooter(settings: settings)
         }
@@ -298,7 +261,7 @@ struct SettingsView: View {
                 Button("Remove key", role: .destructive) { model.removeAPIKey() }
             }
         } header: {
-            Text("Anthropic API key")
+            Text("Reading Flyers")
         } footer: {
             Text("Flyers reads flyers with Claude, using your own Anthropic API key. It syncs to your other devices through iCloud Keychain.")
                 .foregroundStyle(.secondary)
@@ -325,7 +288,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var generalSection: some View {
-        Section {
+        Section("General") {
             Toggle("Start at login", isOn: Binding(
                 get: { model.launchesAtLogin },
                 set: { model.setLaunchAtLogin($0) }
@@ -333,8 +296,6 @@ struct SettingsView: View {
             if let error = model.launchAtLoginError {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-        }
-        Section {
             LabeledContent("Welcome tour") {
                 Button("Show Tour…") { model.isShowingTour = true }
             }
