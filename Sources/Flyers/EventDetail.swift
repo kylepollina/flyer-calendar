@@ -116,51 +116,51 @@ struct EventDetail: View {
 
     /// Everything you can do with an event that isn't deleted.
     @ViewBuilder private var liveActions: some View {
-                if event.state == .needsReview || event.state == .available {
-                    Button { engine.addToCalendar(event.id) } label: {
-                        Label("Add to Calendar", systemImage: "calendar.badge.plus")
-                    }
-                    .glassButton(prominent: true)
-                }
-                if event.state == .onCalendar {
-                    Button { engine.removeFromCalendar(event.id) } label: {
-                        Label("Remove from Calendar", systemImage: "calendar.badge.minus")
-                    }
-                    .glassButton()
-                }
-                Button { engine.toggleHeart(event.id) } label: {
-                    Label(event.isHearted ? "Unheart" : "Heart", systemImage: event.isHearted ? "heart.fill" : "heart")
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(.pink)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .glassButton()
-                .keyboardShortcut("l")
-                .help(event.isHearted ? "Unheart (⌘L)" : "Heart, to mark it as one you're interested in (⌘L)")
-                Button { isEditing = true } label: {
-                    Label("Edit", systemImage: "pencil").labelStyle(.iconOnly)
-                }
-                .glassButton()
-                .keyboardShortcut("e")
-                .help("Edit (⌘E)")
-                Button(action: onViewPhoto) {
-                    Label("View photo", systemImage: "photo").labelStyle(.iconOnly)
-                }
-                .glassButton()
-                .help("View the full photo")
-                if let flyer, flyer.mayBeInLibrary, flyer.assetID != "demo" {
-                    Button { Task { await engine.removeFromLibrary(flyerID: flyer.id) } } label: {
-                        Label("Remove Photo from Photos", systemImage: "photo.badge.arrow.down").labelStyle(.iconOnly)
-                    }
-                    .glassButton()
-                    .help("Remove the photo from your Photos library. Flyers keeps a copy, and every event stays.")
-                }
-                Spacer(minLength: 0)
-                Button(role: .destructive) { onDelete([event.id]) } label: {
-                    Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
-                }
-                .glassButton()
-                .help("Delete")
+        if event.state == .needsReview || event.state == .available {
+            Button { engine.addToCalendar(event.id) } label: {
+                Label("Add to Calendar", systemImage: "calendar.badge.plus")
+            }
+            .glassButton(prominent: true)
+        }
+        if event.state == .onCalendar {
+            Button { engine.removeFromCalendar(event.id) } label: {
+                Label("Remove from Calendar", systemImage: "calendar.badge.minus")
+            }
+            .glassButton()
+        }
+        Button { engine.toggleHeart(event.id) } label: {
+            Label(event.isHearted ? "Unheart" : "Heart", systemImage: event.isHearted ? "heart.fill" : "heart")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.pink)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .glassButton()
+        .keyboardShortcut("l")
+        .help(event.isHearted ? "Unheart (⌘L)" : "Heart, to mark it as one you're interested in (⌘L)")
+        Button { isEditing = true } label: {
+            Label("Edit", systemImage: "pencil").labelStyle(.iconOnly)
+        }
+        .glassButton()
+        .keyboardShortcut("e")
+        .help("Edit (⌘E)")
+        Button(action: onViewPhoto) {
+            Label("View photo", systemImage: "photo").labelStyle(.iconOnly)
+        }
+        .glassButton()
+        .help("View the full photo")
+        if let flyer, flyer.mayBeInLibrary, flyer.assetID != "demo" {
+            Button { Task { await engine.removeFromLibrary(flyerID: flyer.id) } } label: {
+                Label("Remove Photo from Photos", systemImage: "photo.badge.arrow.down").labelStyle(.iconOnly)
+            }
+            .glassButton()
+            .help("Remove the photo from your Photos library. Flyers keeps a copy, and every event stays.")
+        }
+        Spacer(minLength: 0)
+        Button(role: .destructive) { onDelete([event.id]) } label: {
+            Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
+        }
+        .glassButton()
+        .help("Delete")
     }
 
     @ViewBuilder private var facts: some View {
