@@ -1,3 +1,4 @@
+import CoreLocation
 import FlyersCore
 import MapKit
 import SwiftUI
@@ -452,5 +453,122 @@ enum MapLook {
             center: CLLocationCoordinate2D(latitude: numbers[0], longitude: numbers[1]),
             span: MKCoordinateSpan(latitudeDelta: numbers[2], longitudeDelta: numbers[3])
         )
+    }
+}
+
+/// One place on the events map, with every event there.
+struct MapPlace: Identifiable {
+    var place: FoundPlace
+    var events: [FlyerEvent]
+    var id: String { String(format: "%.5f,%.5f", place.latitude, place.longitude) }
+}
+
+/// What the events map draws: one place, or several close enough to overlap at this zoom.
+struct MapPin: Identifiable {
+    var places: [MapPlace]
+    /// Soonest first.
+    var events: [FlyerEvent]
+    var id: String { places.map(\.id).joined(separator: "|") }
+    var coordinate: CLLocationCoordinate2D { places[0].place.coordinate }
+
+    /// Under the pin: the event's name, the place's name, or how many events it holds.
+    var title: String {
+        if events.count == 1 { return events[0].name }
+        if places.count == 1, let name = places[0].place.name { return name }
+        return "\(events.count) events"
+    }
+
+    /// Over the list of its events.
+    var listTitle: String {
+        places.count == 1 ? (places[0].place.name ?? title) : "\(events.count) events nearby"
+    }
+
+    /// True when it holds any of these events, so an open pin stays open while zooming regroups.
+    func holds(_ eventIDs: Set<UUID>) -> Bool {
+        !eventIDs.isEmpty && !eventIDs.isDisjoint(with: events.map(\.id))
+    }
+}
+
+/// What the Mac and iPhone maps share, so they show the same pins the same way: upcoming events
+/// with a place, grouped by place, then into one pin when they'd overlap on screen.
+@MainActor
+enum EventPins {
+    /// Pins closer on screen than this share one, so a pin never hides another.
+    static let groupingDistance: Double = 64
+
+    /// Upcoming events with a location to look up.
+    static func located(_ engine: FlyersEngine, today: Day) -> [FlyerEvent] {
+        engine.visibleEvents.filter { $0.location != nil && !$0.isOver(today: today) }
+    }
+
+    /// The found places, each with its events.
+    static func places(of events: [FlyerEvent], found: [UUID: FoundPlace]) -> [MapPlace] {
+        var byPlace: [String: MapPlace] = [:]
+        for event in events {
+            guard let place = found[event.id] else { continue }
+            let empty = MapPlace(place: place, events: [])
+            var entry = byPlace[empty.id] ?? empty
+            entry.events.append(event)
+            byPlace[entry.id] = entry
+        }
+        return byPlace.values.sorted { $0.id < $1.id }
+    }
+
+    /// Places that would overlap at this zoom share a pin.
+    static func pins(_ places: [MapPlace], in viewport: MapGrouping.Viewport?, today: Day) -> [MapPin] {
+        let byID = Dictionary(uniqueKeysWithValues: places.map { ($0.id, $0) })
+        let points = places.map { MapGrouping.Point(id: $0.id, latitude: $0.place.latitude, longitude: $0.place.longitude) }
+        return MapGrouping.group(points, in: viewport, distance: groupingDistance).map { ids in
+            let grouped = ids.compactMap { byID[$0] }
+            let events = grouped.flatMap(\.events).sorted {
+                ($0.nextDay(onOrAfter: today) ?? today) < ($1.nextDay(onOrAfter: today) ?? today)
+            }
+            return MapPin(places: grouped, events: events)
+        }
+    }
+
+    /// The map's viewport, from where the camera settled, for grouping.
+    static func viewport(_ region: MKCoordinateRegion, size: CGSize) -> MapGrouping.Viewport {
+        MapGrouping.Viewport(
+            centerLatitude: region.center.latitude, centerLongitude: region.center.longitude,
+            latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta,
+            width: size.width, height: size.height
+        )
+    }
+
+    /// Centered on you, at the zoom you're already at.
+    static func region(around location: CLLocation, keeping viewport: MapGrouping.Viewport?) -> MKCoordinateRegion {
+        let span = viewport.map { MKCoordinateSpan(latitudeDelta: $0.latitudeSpan, longitudeDelta: $0.longitudeSpan) }
+            ?? MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+        return MKCoordinateRegion(center: location.coordinate, span: span)
+    }
+
+    /// Looks places up one at a time, which stays well inside MapKit's search limits. Saved answers
+    /// fill in first, so the map appears at once after the first visit.
+    static func findPlaces(
+        for events: [FlyerEvent], engine: FlyersEngine,
+        places: Binding<[UUID: FoundPlace]>, isSearching: Binding<Bool>
+    ) async {
+        var missing: [FlyerEvent] = []
+        for event in events {
+            guard let location = event.location else { continue }
+            let near = engine.flyer(id: event.flyerID)?.coordinate
+            if let place = PlaceFinder.cached(for: location, near: near) {
+                places.wrappedValue[event.id] = place
+            } else {
+                // Its old place, from before an edit, shouldn't linger while the new one is found.
+                places.wrappedValue[event.id] = nil
+                missing.append(event)
+            }
+        }
+        guard !missing.isEmpty else { return }
+        isSearching.wrappedValue = true
+        defer { isSearching.wrappedValue = false }
+        for event in missing {
+            if Task.isCancelled { return }
+            guard let location = event.location else { continue }
+            let near = engine.flyer(id: event.flyerID)?.coordinate
+            if let place = await PlaceFinder.place(for: location, near: near) { places.wrappedValue[event.id] = place }
+        }
     }
 }

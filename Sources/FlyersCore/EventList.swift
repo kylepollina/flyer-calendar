@@ -114,6 +114,18 @@ public enum EventList {
 }
 
 public enum EventFormat {
+    /// Where an event stands, in words, with a symbol to go with it. Shown on its page.
+    public static func status(_ event: FlyerEvent) -> (text: String, symbol: String) {
+        switch event.state {
+        case .onCalendar: return ("On your calendar", "checkmark.circle.fill")
+        case .queued: return ("Waiting for a calendar", "clock")
+        case .needsReview: return ("Waiting for you to check it", "exclamationmark.circle")
+        case .deleted: return ("Deleted. Restore it to bring it back.", "trash")
+        case .removedInCalendar: return ("Removed in Calendar. Restore it to bring it back.", "trash")
+        default: return ("Not on your calendar", "calendar")
+        }
+    }
+
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("EEE MMM d")

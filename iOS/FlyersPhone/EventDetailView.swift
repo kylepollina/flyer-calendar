@@ -125,9 +125,9 @@ struct EventDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // The symbol carries the color, so the words stay readable over any backdrop.
                 Label {
-                    Text(statusText(event)).foregroundStyle(.primary)
+                    Text(EventFormat.status(event).text).foregroundStyle(.primary)
                 } icon: {
-                    Image(systemName: statusSymbol(event))
+                    Image(systemName: EventFormat.status(event).symbol)
                         .foregroundStyle(event.state == .onCalendar ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                 }
                 .font(.callout.weight(.medium))
@@ -201,10 +201,10 @@ struct EventDetailView: View {
             GlassCard {
                 VStack(alignment: .leading, spacing: 16) {
                     if let recurrence = event.recurrence {
-                        Fact(symbol: "repeat", label: "Repeats") { Text(EventFormat.repeats(recurrence)) }
+                        FactRow(symbol: "repeat", label: "Repeats") { Text(EventFormat.repeats(recurrence)) }
                     }
                     if let location = event.location {
-                        Fact(symbol: "mappin.and.ellipse", label: event.locationInferred ? "Where (best guess)" : "Where") {
+                        FactRow(symbol: "mappin.and.ellipse", label: event.locationInferred ? "Where (best guess)" : "Where") {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(location).textSelection(.enabled)
                                 LocationMap(location: location, near: flyer?.coordinate)
@@ -212,7 +212,7 @@ struct EventDetailView: View {
                         }
                     }
                     if !links.isEmpty {
-                        Fact(symbol: "link", label: links.count == 1 ? "Link" : "Links") {
+                        FactRow(symbol: "link", label: links.count == 1 ? "Link" : "Links") {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(links, id: \.url) { link in
                                     let host = link.url.host() ?? link.url.absoluteString
@@ -225,12 +225,12 @@ struct EventDetailView: View {
                         }
                     }
                     if !sponsors.isEmpty {
-                        Fact(symbol: "star", label: sponsors.count == 1 ? "Sponsor" : "Sponsors") {
+                        FactRow(symbol: "star", label: sponsors.count == 1 ? "Sponsor" : "Sponsors") {
                             Text(sponsors.joined(separator: ", ")).textSelection(.enabled)
                         }
                     }
                     if let printed = event.datePrinted {
-                        Fact(symbol: "text.quote", label: "As printed") { Text(printed).textSelection(.enabled) }
+                        FactRow(symbol: "text.quote", label: "As printed") { Text(printed).textSelection(.enabled) }
                     }
                 }
             }
@@ -258,387 +258,18 @@ struct EventDetailView: View {
         }
         .buttonStyle(.plain)
     }
-
-    private func statusSymbol(_ event: FlyerEvent) -> String {
-        switch event.state {
-        case .onCalendar: return "checkmark.circle.fill"
-        case .queued: return "clock"
-        case .needsReview: return "exclamationmark.circle"
-        case .deleted, .removedInCalendar: return "trash"
-        default: return "calendar"
-        }
-    }
-
-    private func statusText(_ event: FlyerEvent) -> String {
-        switch event.state {
-        case .onCalendar: return "On your calendar"
-        case .queued: return "Waiting for a calendar"
-        case .needsReview: return "Waiting for you to check it"
-        case .deleted: return "Deleted. Restore it to bring it back."
-        case .removedInCalendar: return "Removed in Calendar. Restore it to bring it back."
-        default: return "Not on your calendar"
-        }
-    }
 }
 
-/// One labeled line in an event's card.
-struct Fact<Value: View>: View {
-    let symbol: String
-    let label: String
-    @ViewBuilder let value: () -> Value
-
-    var body: some View {
-        // The icon centers on the label and the first line of the value together.
-        HStack(alignment: .factCenter, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                FactLabel(text: label, spacing: 2)
-                value()
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// A flyer's photos full screen, swiping between them when there are several.
-/// Pinch to zoom, drag to move, double-tap to zoom in or back out.
-struct PhotoPager: View {
-    let sources: [PhoneImageSource]
-    /// The small preview, shown at once while the first photo loads.
-    let placeholder: UIImage?
-    let onClose: () -> Void
-    @State private var page = 0
-    /// How far a photo has been pulled down to close. The black fades as it goes.
-    @State private var dismissDrag: CGFloat = 0
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(1 - min(dismissDrag / 400, 0.7)).ignoresSafeArea()
-            if sources.isEmpty {
-                ZoomablePhoto(source: nil, placeholder: placeholder, dismissDrag: $dismissDrag, onClose: onClose)
-            } else {
-                TabView(selection: $page) {
-                    ForEach(Array(sources.enumerated()), id: \.offset) { index, source in
-                        ZoomablePhoto(
-                            source: source, placeholder: index == 0 ? placeholder : nil,
-                            dismissDrag: $dismissDrag, onClose: onClose
-                        )
-                        .tag(index)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: sources.count > 1 ? .always : .never))
-            }
-        }
-        .presentationBackground(.clear)
-        .overlay(alignment: .topTrailing) {
-            Button(action: onClose) {
-                Label("Close", systemImage: "xmark").labelStyle(.iconOnly).font(.title3.weight(.semibold))
-            }
-            .glassButton()
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .padding()
-        }
-        .statusBarHidden()
-    }
-}
-
-private struct ZoomablePhoto: View {
-    let source: PhoneImageSource?
-    let placeholder: UIImage?
-    @Binding var dismissDrag: CGFloat
-    let onClose: () -> Void
-    @State private var image: UIImage?
-    @State private var failed = false
-    @State private var isZoomed = false
-
-    var body: some View {
-        Group {
-            if let shown = image ?? placeholder {
-                ZoomingImage(image: shown, isZoomed: $isZoomed)
-                    .offset(y: dismissDrag)
-                    // Pulling down closes the viewer only when the photo isn't zoomed in; zoomed,
-                    // a drag pans the photo instead.
-                    .simultaneousGesture(isZoomed ? nil : pullToClose)
-            } else if failed {
-                ContentUnavailableView(
-                    "No photo", systemImage: "photo",
-                    description: Text("The photo couldn't be loaded. It may no longer be in your library.")
-                )
-                .foregroundStyle(.white)
-            } else {
-                ProgressView().tint(.white)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
-            guard image == nil, let source else { return }
-            image = await source.load()
-            failed = image == nil
-        }
-    }
-
-    /// Pulling an unzoomed photo down closes the viewer, as in Photos. Sideways swipes still turn pages.
-    private var pullToClose: some Gesture {
-        DragGesture(minimumDistance: 20)
-            .onChanged { value in
-                guard value.translation.height > 0, value.translation.height > abs(value.translation.width) else { return }
-                dismissDrag = value.translation.height
-            }
-            .onEnded { value in
-                if dismissDrag > 120 || value.predictedEndTranslation.height > 400 && dismissDrag > 0 {
-                    onClose()
-                } else {
-                    withAnimation(.snappy) { dismissDrag = 0 }
-                }
-            }
-    }
-}
-
-/// A photo in the system's zooming scroll view, the one Photos uses: pinch zooms around your
-/// fingers, a zoomed photo pans with momentum and bounces at its edges, and a double tap zooms into
-/// the spot you tapped, or back out.
-private struct ZoomingImage: UIViewRepresentable {
-    let image: UIImage
-    @Binding var isZoomed: Bool
-
-    func makeUIView(context: Context) -> ZoomingScrollView {
-        let view = ZoomingScrollView()
-        view.onZoomChange = { zoomed in
-            if zoomed != isZoomed { isZoomed = zoomed }
-        }
-        view.setImage(image)
-        return view
-    }
-
-    func updateUIView(_ view: ZoomingScrollView, context: Context) {
-        // The full photo replaces the small preview once it loads.
-        if view.imageView.image !== image { view.setImage(image) }
-    }
-}
-
-final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
-    let imageView = UIImageView()
-    var onZoomChange: ((Bool) -> Void)?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        delegate = self
-        showsHorizontalScrollIndicator = false
-        showsVerticalScrollIndicator = false
-        contentInsetAdjustmentBehavior = .never
-        decelerationRate = .fast
-        maximumZoomScale = 6
-        bouncesZoom = true
-        backgroundColor = .clear
-        imageView.contentMode = .scaleAspectFit
-        addSubview(imageView)
-        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        addGestureRecognizer(doubleTap)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func setImage(_ image: UIImage) {
-        imageView.image = image
-        zoomScale = 1
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        // At 1x the photo fits the screen. Zooming scales from there.
-        if zoomScale == 1, let image = imageView.image, bounds.width > 0, bounds.height > 0 {
-            let fit = min(bounds.width / image.size.width, bounds.height / image.size.height)
-            let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
-            if imageView.bounds.size != size {
-                imageView.frame = CGRect(origin: .zero, size: size)
-                contentSize = size
-            }
-        }
-        centerImage()
-    }
-
-    /// Keeps a photo smaller than the screen in the middle, rather than stuck to the top left.
-    private func centerImage() {
-        let horizontal = max((bounds.width - contentSize.width) / 2, 0)
-        let vertical = max((bounds.height - contentSize.height) / 2, 0)
-        contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
-    }
-
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
-
-    func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        centerImage()
-        onZoomChange?(zoomScale > 1.01)
-    }
-
-    @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
-        if zoomScale > 1.01 {
-            setZoomScale(1, animated: true)
-        } else {
-            // Zooms into the spot you tapped, as Photos does.
-            let point = recognizer.location(in: imageView)
-            let scale: CGFloat = 3
-            let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
-            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
-        }
-    }
-}
-
-/// Changes an event here and in Calendar. Your edit counts as checking it.
+/// Editing an event on the iPhone, in a sheet with its own title bar.
 struct PhoneEditEventView: View {
     @ObservedObject var engine: FlyersEngine
     let event: FlyerEvent
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var start = Date()
-    @State private var hasTime = false
-    @State private var hasEndTime = false
-    @State private var end = Date()
-    @State private var location = ""
-    @State private var link = ""
-    @State private var details = ""
-    @State private var linkError: String?
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $name)
-                    TextField("Location", text: $location)
-                }
-                Section {
-                    DatePicker("Date", selection: $start, displayedComponents: .date)
-                    Toggle("Has a start time", isOn: $hasTime.animation())
-                    if hasTime {
-                        DatePicker("Start", selection: $start, displayedComponents: .hourAndMinute)
-                        Toggle("Has an end time", isOn: $hasEndTime.animation())
-                        if hasEndTime {
-                            DatePicker("End", selection: $end, displayedComponents: .hourAndMinute)
-                        }
-                    }
-                }
-                Section {
-                    TextField("Main link", text: $link)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if let linkError {
-                        Text(linkError).font(.caption).foregroundStyle(.red)
-                    }
-                    TextField("Details", text: $details, axis: .vertical).lineLimit(3...8)
-                }
-            }
-            .navigationTitle("Edit Event")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
-            }
-            .onAppear(perform: load)
-        }
-    }
-
-    private func load() {
-        name = event.name
-        location = event.location ?? ""
-        link = event.url ?? ""
-        details = event.details ?? ""
-        hasTime = event.startTime != nil
-        hasEndTime = event.endTime != nil
-        start = CalendarService.times(for: event)?.start ?? Date()
-        end = CalendarService.times(for: event)?.end ?? start
-    }
-
-    private func save() {
-        let trimmedLink = link.trimmingCharacters(in: .whitespaces)
-        let url = Ingest.normalizedURL(trimmedLink)
-        if !trimmedLink.isEmpty && url == nil {
-            linkError = "Enter a web address, such as example.org"
-            return
-        }
-        let format = { (date: Date) -> String in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-            return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        }
-        engine.edit(event.id) {
-            $0.name = name.isEmpty ? event.name : name
-            $0.startDay = Day(date: start)
-            $0.startTime = hasTime ? format(start) : nil
-            $0.endTime = hasTime && hasEndTime ? format(end) : nil
-            $0.location = location.isEmpty ? nil : location
-            $0.setMainLink(url)
-            $0.details = details.isEmpty ? nil : details
-        }
-        dismiss()
-    }
-}
-
-/// Every event read from one photo, under the photo itself. Swipe one to delete it.
-struct PhotoEventsView: View {
-    @ObservedObject var model: PhoneModel
-    @ObservedObject var engine: FlyersEngine
-    let flyerID: UUID
-    /// The event you came from.
-    let currentID: UUID
-    @State private var isViewingPhoto = false
-
-    var body: some View {
-        let events = EventList.fromFlyer(flyerID, in: engine.document.events, today: .today)
-        let flyer = engine.flyer(id: flyerID)
-        let thumbnail = model.thumbnail(flyer)
-        List {
-            if let thumbnail {
-                Button { isViewingPhoto = true } label: {
-                    Image(uiImage: thumbnail)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 220, maxHeight: 270)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.2))
-                        }
-                        .shadow(color: .black.opacity(0.3), radius: 20, y: 10)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("View the full photo")
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-            Section {
-                ForEach(events) { event in
-                    NavigationLink(value: PhoneRoute.event(event.id)) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.name).fontWeight(event.id == currentID ? .semibold : .regular)
-                            Text(event.recurrence.map(EventFormat.repeats) ?? EventFormat.summary(event, day: nil))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button("Delete", systemImage: "trash", role: .destructive) { model.requestDelete([event.id]) }
-                    }
-                }
-            } footer: {
-                if !events.isEmpty {
-                    Text("Swipe an event to delete it. Deleted events wait under Past, where you can restore them.")
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background { FlyerBackdrop(image: thumbnail) }
-        .navigationTitle("From This Photo")
-        .navigationBarTitleDisplayMode(.inline)
-        .overlay {
-            if events.isEmpty {
-                ContentUnavailableView("No events left", systemImage: "photo", description: Text("Every event from this photo was deleted."))
-            }
-        }
-        .fullScreenCover(isPresented: $isViewingPhoto) {
-            PhotoPager(sources: model.photoSources(flyer), placeholder: thumbnail) { isViewingPhoto = false }
+            EventEditor(engine: engine, event: event)
+                .navigationTitle("Edit Event")
+                .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

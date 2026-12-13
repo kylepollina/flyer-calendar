@@ -114,4 +114,30 @@ private func makeEvent(
         #expect(EventFormat.repeats(try Recurrence(rrule: "FREQ=MONTHLY;BYDAY=1TU")) == "First Tuesday of each month")
         #expect(EventFormat.repeats(try Recurrence(rrule: "FREQ=WEEKLY;BYDAY=FR")) == "Every Friday")
     }
+
+    @Test func aDraftSavesWhatTheFormShows() {
+        var event = makeEvent("Show", start: "2026-12-20")
+        event.startTime = "19:30"
+        event.location = "The Hall"
+        var draft = EventDraft(event)
+        #expect(draft.name == "Show" && draft.hasTime && !draft.hasEndTime && draft.location == "The Hall")
+
+        draft.name = ""
+        draft.location = ""
+        draft.link = "example.org/tickets"
+        #expect(draft.linkProblem == nil)
+        draft.apply(to: &event)
+        // An empty name keeps the old one; an empty location clears it.
+        #expect(event.name == "Show")
+        #expect(event.location == nil)
+        #expect(event.startTime == "19:30")
+        #expect(event.url?.contains("example.org/tickets") == true)
+
+        draft.hasTime = false
+        draft.apply(to: &event)
+        #expect(event.startTime == nil && event.endTime == nil)
+
+        draft.link = "not a link"
+        #expect(draft.linkProblem != nil)
+    }
 }

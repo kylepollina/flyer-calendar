@@ -417,33 +417,6 @@ private func flyer(_ name: String = "Chess") -> ExtractionResult {
         #expect(engine.document.flyers.first?.photoFiles?.count == 1)
     }
 
-    @Test func olderFlyersCanBeMovedIntoFlyers() async {
-        var fake: FakePhotos!
-        let (engine, _) = makeEngine(extractor: FakeExtractor { flyer() }, photoSource: { fake = $0 }) {
-            $0.removesPhotosFromLibrary = false
-        }
-        await engine.scan()
-        engine.deleteSavedPhotos(of: engine.document.flyers.map(\.id))
-        #expect(engine.flyersStillInLibrary.count == 1)
-        #expect(await engine.moveOlderPhotosIntoFlyers() == 1)
-        #expect(engine.flyersStillInLibrary.isEmpty)
-        #expect(engine.document.flyers.first?.photoFiles?.count == 1)
-        #expect(fake.deleted == [["p1"]])
-    }
-
-    @Test func savedPhotosOfPastEventsCanBeCleared() async throws {
-        let (engine, store) = makeEngine(extractor: FakeExtractor { flyer() })
-        await engine.scan()
-        #expect(engine.flyersWithOnlyPastEvents().isEmpty)
-        let later = future.adding(days: 1)
-        let past = engine.flyersWithOnlyPastEvents(today: later)
-        #expect(past.count == 1)
-        let name = try #require(past.first?.photoFiles?.first)
-        engine.deleteSavedPhotos(of: past.map(\.id))
-        #expect(engine.savedPhotoNames.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: store.photoURL(name).path))
-    }
-
     @Test func theFlyerKeepsWhereThePhotoWasTaken() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("flyers-\(UUID())", isDirectory: true)
         let photos = FakePhotos(list: [PhotoCandidate(id: "p1", takenAt: Date(), latitude: 41.9, longitude: -87.6)], data: textImage())

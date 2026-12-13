@@ -12,24 +12,9 @@ struct PhoneMapView: View {
     /// Events opened from the map, which open within the map's tab.
     @State private var path: [PhoneRoute] = []
 
-    /// One place, with every event there.
-    struct Place: Identifiable {
-        var place: FoundPlace
-        var events: [FlyerEvent]
-        var id: String { String(format: "%.5f,%.5f", place.latitude, place.longitude) }
-    }
-
-    /// What's drawn: one place, or several close enough to overlap at this zoom.
-    struct Pin: Identifiable {
-        var places: [Place]
-        /// Soonest first.
-        var events: [FlyerEvent]
-        var id: String { places.map(\.id).joined(separator: "|") }
-        var coordinate: CLLocationCoordinate2D { places[0].place.coordinate }
-    }
-
-    /// Pins closer on screen than this share one, so a pin never hides another.
-    private static let groupingDistance: Double = 64
+    private var located: [FlyerEvent] { EventPins.located(engine, today: today) }
+    private var placesWithEvents: [MapPlace] { EventPins.places(of: located, found: places) }
+    private var pins: [MapPin] { EventPins.pins(placesWithEvents, in: viewport, today: today) }
 
     @State private var places: [UUID: FoundPlace] = [:]
     /// The open pin, by the events in it, so it stays open while grouping changes.
@@ -48,35 +33,6 @@ struct PhoneMapView: View {
     @AppStorage("map.region") private var savedRegion = ""
     private let today = Day.today
 
-    private var located: [FlyerEvent] {
-        engine.visibleEvents.filter { $0.location != nil && !$0.isOver(today: today) }
-    }
-
-    private var placesWithEvents: [Place] {
-        var byPlace: [String: Place] = [:]
-        for event in located {
-            guard let found = places[event.id] else { continue }
-            let empty = Place(place: found, events: [])
-            var place = byPlace[empty.id] ?? empty
-            place.events.append(event)
-            byPlace[place.id] = place
-        }
-        return byPlace.values.sorted { $0.id < $1.id }
-    }
-
-    private var pins: [Pin] {
-        let all = placesWithEvents
-        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-        let points = all.map { MapGrouping.Point(id: $0.id, latitude: $0.place.latitude, longitude: $0.place.longitude) }
-        return MapGrouping.group(points, in: viewport, distance: Self.groupingDistance).map { ids in
-            let grouped = ids.compactMap { byID[$0] }
-            let events = grouped.flatMap(\.events).sorted {
-                ($0.nextDay(onOrAfter: today) ?? today) < ($1.nextDay(onOrAfter: today) ?? today)
-            }
-            return Pin(places: grouped, events: events)
-        }
-    }
-
     var body: some View {
         let pins = pins
         NavigationStack(path: $path) {
@@ -88,9 +44,9 @@ struct PhoneMapView: View {
                         .stroke(.blue.opacity(0.3), lineWidth: 1)
                 }
                 ForEach(pins) { pin in
-                    Annotation(title(of: pin), coordinate: pin.coordinate, anchor: .bottom) {
+                    Annotation(pin.title, coordinate: pin.coordinate, anchor: .bottom) {
                         EventPin(
-                            title: title(of: pin),
+                            title: pin.title,
                             image: model.thumbnail(engine.flyer(id: (engine.eventWithOldestPhoto(pin.events) ?? pin.events[0]).flyerID)),
                             count: pin.events.count,
                             isHearted: pin.events.contains(where: \.isHearted),
@@ -124,11 +80,7 @@ struct PhoneMapView: View {
             .onGeometryChange(for: CGSize.self, of: \.size) { mapSize = $0 }
             .onMapCameraChange(frequency: .onEnd) { context in
                 savedRegion = MapLook.encode(context.region)
-                viewport = MapGrouping.Viewport(
-                    centerLatitude: context.region.center.latitude, centerLongitude: context.region.center.longitude,
-                    latitudeSpan: context.region.span.latitudeDelta, longitudeSpan: context.region.span.longitudeDelta,
-                    width: mapSize.width, height: mapSize.height
-                )
+                viewport = EventPins.viewport(context.region, size: mapSize)
             }
             .overlay(alignment: .top) {
                 if isSearching {
@@ -192,7 +144,9 @@ struct PhoneMapView: View {
                 position = .region(region)
             }
             // Searches again when an event's location is edited, not only when events come and go.
-            .task(id: located.map { "\($0.id)|\($0.location ?? "")" }) { await findPlaces() }
+            .task(id: located.map { "\($0.id)|\($0.location ?? "")" }) {
+            await EventPins.findPlaces(for: located, engine: engine, places: $places, isSearching: $isSearching)
+        }
         }
     }
 
@@ -202,27 +156,17 @@ struct PhoneMapView: View {
             if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
             return
         }
-        let span = viewport.map { MKCoordinateSpan(latitudeDelta: $0.latitudeSpan, longitudeDelta: $0.longitudeSpan) }
-            ?? MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
         withAnimation(.snappy) {
-            position = .region(MKCoordinateRegion(center: userLocation.coordinate, span: span))
+            position = .region(EventPins.region(around: userLocation, keeping: viewport))
         }
     }
 
     /// A pin is open when it holds the events last tapped, even if zooming regrouped them.
-    private func isSelected(_ pin: Pin) -> Bool {
-        !selectedEvents.isEmpty && !selectedEvents.isDisjoint(with: pin.events.map(\.id))
-    }
-
-    private func title(of pin: Pin) -> String {
-        if pin.events.count == 1 { return pin.events[0].name }
-        if pin.places.count == 1, let name = pin.places[0].place.name { return name }
-        return "\(pin.events.count) events"
-    }
+    private func isSelected(_ pin: MapPin) -> Bool { pin.holds(selectedEvents) }
 
     /// A pin's events, in a sheet that opens low so the map stays in view, drags up to three
     /// quarters of the screen, and drags down to close.
-    private func pinSheet(_ pin: Pin) -> some View {
+    private func pinSheet(_ pin: MapPin) -> some View {
         NavigationStack {
             List(pin.events) { event in
                 Button {
@@ -239,7 +183,7 @@ struct PhoneMapView: View {
                 .buttonStyle(.plain)
                 .listRowBackground(event.isUnseen ? Color.green.opacity(0.14) : nil)
             }
-            .navigationTitle(pin.places.count == 1 ? (pin.places[0].place.name ?? title(of: pin)) : "\(pin.events.count) events nearby")
+            .navigationTitle(pin.listTitle)
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.fraction(0.32), .fraction(0.75)])
@@ -247,30 +191,4 @@ struct PhoneMapView: View {
         // The map stays usable behind the low sheet, so you can pan, or tap it to close the sheet.
         .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.32)))
     }
-
-    /// Looks places up one at a time, which stays well inside MapKit's search limits.
-    private func findPlaces() async {
-        var missing: [FlyerEvent] = []
-        for event in located {
-            guard let location = event.location else { continue }
-            let near = engine.flyer(id: event.flyerID)?.coordinate
-            if let place = PlaceFinder.cached(for: location, near: near) {
-                places[event.id] = place
-            } else {
-                // Its old place, from before an edit, shouldn't linger while the new one is found.
-                places[event.id] = nil
-                missing.append(event)
-            }
-        }
-        guard !missing.isEmpty else { return }
-        isSearching = true
-        defer { isSearching = false }
-        for event in missing {
-            if Task.isCancelled { return }
-            guard let location = event.location else { continue }
-            let near = engine.flyer(id: event.flyerID)?.coordinate
-            if let place = await PlaceFinder.place(for: location, near: near) { places[event.id] = place }
-        }
-    }
 }
-
