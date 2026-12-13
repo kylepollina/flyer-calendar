@@ -1,3 +1,4 @@
+import CoreImage
 import SwiftUI
 
 // Shared by the Mac and iPhone apps. Liquid Glass needs macOS 26 or iOS 26, and the apps still run
@@ -91,13 +92,14 @@ struct FlyerBackdrop: View {
         ZStack {
             Color.appBackground
             if let image {
+                // Blurred once, small, and scaled up, rather than blurring the full-size picture on
+                // every frame: resizing the pane, like opening the sidebar, stays smooth.
                 Color.clear
                     .overlay {
-                        Image(platformImage: image)
+                        Image(platformImage: BlurredBackdrop.image(for: image) ?? image)
                             .resizable()
+                            .interpolation(.high)
                             .scaledToFill()
-                            .blur(radius: 70)
-                            .saturation(1.5)
                             .opacity(0.6)
                     }
                     .clipped()
@@ -110,6 +112,39 @@ struct FlyerBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A flyer's picture shrunk, blurred and made more colorful, once per picture. Scaled up, it looks
+/// like a large blur of the original but costs nothing to draw.
+enum BlurredBackdrop {
+    private static let cache = NSCache<PlatformImage, PlatformImage>()
+    private static let context = CIContext()
+
+    static func image(for source: PlatformImage) -> PlatformImage? {
+        if let cached = cache.object(forKey: source) { return cached }
+        #if canImport(AppKit)
+        guard let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        #else
+        guard let cgImage = source.cgImage else { return nil }
+        #endif
+        let input = CIImage(cgImage: cgImage)
+        // About 64 points across: a blur this size on that is like 70 on the full pane.
+        let scale = 64 / max(input.extent.width, input.extent.height)
+        let small = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let output = small
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 5])
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.5])
+            .cropped(to: small.extent)
+        guard let blurred = context.createCGImage(output, from: small.extent) else { return nil }
+        #if canImport(AppKit)
+        let image = NSImage(cgImage: blurred, size: NSSize(width: blurred.width, height: blurred.height))
+        #else
+        let image = UIImage(cgImage: blurred)
+        #endif
+        cache.setObject(image, forKey: source)
+        return image
     }
 }
 

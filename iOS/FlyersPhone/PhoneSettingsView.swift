@@ -41,7 +41,7 @@ struct PhoneSettingsView: View {
                 }
                 Section {
                     SettingsPageRow(title: "Data", symbol: "externaldrive", color: .orange, value: savedPhotosValue) {
-                        DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
+                        DataSection(engine: engine)
                     }
                     SettingsPageRow(title: "Maps", symbol: "map", color: .green, value: mapsApp.title) {
                         Section { MapsAppPicker() }

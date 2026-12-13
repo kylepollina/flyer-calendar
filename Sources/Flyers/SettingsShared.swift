@@ -183,58 +183,17 @@ struct OlderPhotosScan: View {
     }
 }
 
-/// What Flyers keeps: its copies of flyer photos, old flyers still in your Photos library, and
-/// the photos of events that are over.
+/// What Flyers keeps: its own copies of flyer photos.
 struct DataSection: View {
     @ObservedObject var engine: FlyersEngine
-    /// Deleting from your library needs Photos access.
-    var hasPhotoAccess: Bool
-    @State private var isDeletingFromLibrary = false
-    @State private var isConfirmingPastDelete = false
 
     var body: some View {
         let saved = engine.savedPhotoNames
-        let inLibrary = engine.flyersStillInLibrary
-        let past = engine.flyersWithOnlyPastEvents()
         Section {
             LabeledContent("Flyer photos") {
                 Text(saved.isEmpty
                     ? "None"
                     : "\(saved.count) · \(ByteCountFormatter.string(fromByteCount: engine.store.photosSize(saved), countStyle: .file))")
-            }
-            if !inLibrary.isEmpty && hasPhotoAccess {
-                LabeledContent {
-                    Button(isDeletingFromLibrary ? "Deleting…" : "Delete from Photos") {
-                        isDeletingFromLibrary = true
-                        Task {
-                            await engine.moveOlderPhotosIntoFlyers()
-                            isDeletingFromLibrary = false
-                        }
-                    }
-                    .disabled(isDeletingFromLibrary || engine.isScanning)
-                } label: {
-                    Text("Old flyers still in Photos")
-                    Text("\(inLibrary.count) \(inLibrary.count == 1 ? "flyer" : "flyers"), scanned before deleting after scanning was on")
-                }
-            }
-            LabeledContent {
-                Button("Delete…", role: .destructive) { isConfirmingPastDelete = true }
-                    .disabled(past.isEmpty)
-            } label: {
-                Text("Photos of past events")
-                Text(past.isEmpty
-                    ? "None"
-                    : "\(past.count) \(past.count == 1 ? "flyer" : "flyers"). Events stay in your list and calendar.")
-            }
-            .confirmationDialog(
-                "Delete the photos of \(past.count) past \(past.count == 1 ? "flyer" : "flyers")?",
-                isPresented: $isConfirmingPastDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete Photos", role: .destructive) { engine.deleteSavedPhotos(of: past.map(\.id)) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The events and small previews stay. This can't be undone.")
             }
         } header: {
             Text("Data")

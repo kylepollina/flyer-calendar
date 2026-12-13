@@ -166,7 +166,12 @@ private struct SetupStep<Content: View>: View {
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var engine: FlyersEngine
+    /// False while the page is built ahead of time and kept hidden.
+    var isVisible = true
     @State private var pageWidth: CGFloat = 0
+    /// The latest width, kept without redrawing. While hidden the page doesn't follow the window's
+    /// width, which would redraw it on every frame of resizing or of opening the sidebar.
+    @State private var latestWidth = WidthBox()
     @State private var isScanningOlderPhotos = false
 
     private var settings: AppSettings { engine.document.settings }
@@ -186,7 +191,7 @@ struct SettingsView: View {
             scanningSection
             keySection
             spendingSection
-            DataSection(engine: engine, hasPhotoAccess: model.hasPhotoAccess)
+            DataSection(engine: engine)
             Section("Maps") { MapsAppPicker() }
             SyncSection(cloudSync: model.cloudSync)
             generalSection
@@ -196,7 +201,11 @@ struct SettingsView: View {
         // Margins rather than a narrower frame, so the scroll view still reaches the window's
         // edges and the toolbar's blur runs all the way across.
         .contentMargins(.horizontal, max(0, (pageWidth - 640) / 2), for: .scrollContent)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { pageWidth = $0 }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
+            latestWidth.value = width
+            if isVisible { pageWidth = width }
+        }
+        .onChange(of: isVisible) { if isVisible { pageWidth = latestWidth.value } }
         .background { SetupBackdrop() }
         .navigationTitle("Settings")
         .sheet(isPresented: $isScanningOlderPhotos) {
@@ -301,6 +310,11 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+/// Holds a width without SwiftUI redrawing when it changes.
+final class WidthBox {
+    var value: CGFloat = 0
 }
 
 struct MenuBarView: View {

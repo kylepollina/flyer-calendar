@@ -568,7 +568,7 @@ struct MainView: View {
     private var detail: some View {
         ZStack {
             if hasOpenedSettings || model.isShowingSettings {
-                SettingsView(model: model, engine: engine)
+                SettingsView(model: model, engine: engine, isVisible: model.isShowingSettings)
                     .opacity(model.isShowingSettings ? 1 : 0)
                     .allowsHitTesting(model.isShowingSettings)
                     .accessibilityHidden(!model.isShowingSettings)
