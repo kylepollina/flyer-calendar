@@ -49,8 +49,8 @@ the on-device model alone misses most dates, so it needs Apple's larger model on
 
 - [ ] Ask Apple for the Private Cloud Compute entitlement at developer.apple.com/private-cloud-compute.
       The form still said "not enrolled in the Small Business Program" on Dec 12, the day after the
-      approval email, and still did on Dec 14 with the right team (K9NSF24HZ7) signed in. Next: ask
-      Developer Support at developer.apple.com/contact (Membership and Account).
+      approval email, and still did on Dec 14 with the right team (K9NSF24HZ7) signed in. Asked
+      Developer Support on Dec 14: case 103043387679.
 - [ ] Once granted: add it to both entitlements files, run `flyers-check samples --apple` from a
       signed build, and compare with Claude. If it's close, make it the default.
 - [ ] Settings: a "Read flyers with" choice, Apple Intelligence or Claude (your key). Hide the key
