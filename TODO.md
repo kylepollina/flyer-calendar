@@ -49,7 +49,8 @@ the on-device model alone misses most dates, so it needs Apple's larger model on
 
 - [ ] Ask Apple for the Private Cloud Compute entitlement at developer.apple.com/private-cloud-compute.
       The form still said "not enrolled in the Small Business Program" on Dec 12, the day after the
-      approval email; try again after a day or two, and contact Developer Support if it persists.
+      approval email, and still did on Dec 14 with the right team (K9NSF24HZ7) signed in. Next: ask
+      Developer Support at developer.apple.com/contact (Membership and Account).
 - [ ] Once granted: add it to both entitlements files, run `flyers-check samples --apple` from a
       signed build, and compare with Claude. If it's close, make it the default.
 - [ ] Settings: a "Read flyers with" choice, Apple Intelligence or Claude (your key). Hide the key
@@ -69,7 +70,8 @@ the on-device model alone misses most dates, so it needs Apple's larger model on
       from Photos with Flyers keeping a copy), with the toggle right there.
 
 ### App Store Connect business setup (yours)
-- [ ] Developer account address: update requested (Nov 20), can take up to two weeks.
+- [ ] Developer account address: case 103020049308. Proof uploaded Nov 27, and replied to the case
+      on Dec 14 so Apple picks it back up.
 - [ ] EU Digital Services Act trader status: App Store Connect → Business → Complete Compliance
       Requirements. Selling the sync purchase in the EU makes you a trader, and Apple then shows
       your contact details (address, phone, email) on the EU App Store listing. A business
