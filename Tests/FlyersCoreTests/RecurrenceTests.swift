@@ -80,15 +80,38 @@ private func day(_ iso: String) -> Day { Day(iso: iso)! }
     @Test func aFlyerWithNoYearLandsNearestThePhoto() {
         let wrongYear = ExtractedEvent(name: "And Then Some", dateAsPrinted: "Friday December 18 8PM", startDate: "2025-12-18", yearInferred: false)
         #expect(read(wrongYear, takenOn: "2026-12-09").first?.startDay == day("2026-12-18"))
-        // Early January, photographed in December, is next year.
-        let january = ExtractedEvent(name: "Show", dateAsPrinted: "Jan 3", startDate: "2026-01-03", yearInferred: true)
-        #expect(read(january, takenOn: "2026-12-09").first?.startDay == day("2027-01-03"))
-        // A run that just ended stays this year, and so is dropped as over.
-        let past = ExtractedEvent(name: "Mystery", dateAsPrinted: "11.21", startDate: "2027-11-21", yearInferred: true)
-        #expect(read(past, takenOn: "2026-12-09").isEmpty)
-        // A printed weekday picks the year when it can.
-        let saturday = ExtractedEvent(name: "Market", dateAsPrinted: "Saturday, March 6", startDate: "2027-03-06", yearInferred: true)
-        #expect(read(saturday, takenOn: "2026-02-20").first?.startDay == day("2027-03-06"))
+    }
+
+    /// The year chosen for a flyer that printed `printed`, photographed on `taken`, or nil if dropped.
+    private func year(_ printed: String, _ date: String, taken: String) -> (Day?, EventState?) {
+        let event = read(ExtractedEvent(name: "Show", dateAsPrinted: printed, startDate: date, yearInferred: true), takenOn: taken).first
+        return (event?.startDay, event?.state)
+    }
+
+    @Test func thisYearUnlessItIsAnEarlyAnnouncementForNextYear() {
+        // A December or October poster for January is next year.
+        #expect(year("Jan 3", "2026-01-03", taken: "2026-12-09").0 == day("2027-01-03"))
+        #expect(year("Jan 15", "2026-01-15", taken: "2026-10-15").0 == day("2027-01-15"))
+        // An old poster for a show months ago is dropped, not moved to next year.
+        #expect(year("Jan 10", "2026-01-10", taken: "2026-03-20").0 == nil)
+        // A run that just ended is this year's, and over.
+        #expect(year("11.21", "2027-11-21", taken: "2026-12-09").0 == nil)
+        // Coming up soon is this year.
+        #expect(year("Aug 20", "2025-08-20", taken: "2026-07-04").0 == day("2026-08-20"))
+        // A December poster still up in January is last year's, and over.
+        #expect(year("Dec 20", "2026-12-20", taken: "2027-01-10").0 == nil)
+    }
+
+    @Test func anEventMonthsAwayNextYearWaitsForALook() {
+        let (start, state) = year("Feb 14", "2026-02-14", taken: "2026-09-01")
+        #expect(start == day("2027-02-14"))
+        #expect(state == .needsReview)
+    }
+
+    @Test func aPrintedWeekdayDecidesTheYear() {
+        // March 6 is a Friday in 2026 and a Saturday in 2027.
+        #expect(year("Saturday, March 6", "2026-03-06", taken: "2026-10-01").0 == day("2027-03-06"))
+        #expect(year("Friday, March 6", "2027-03-06", taken: "2026-02-20").0 == day("2026-03-06"))
     }
 
     @Test func aPrintedYearIsKept() {

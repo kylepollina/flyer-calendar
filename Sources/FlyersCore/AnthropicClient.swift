@@ -229,11 +229,11 @@ public enum ExtractionPrompt {
 
     Dates:
     - Copy the date and time exactly as printed into date_as_printed.
-    - When the flyer gives no year, set year_inferred to true and pick the year that puts the event \
-    nearest the day the photo was taken. Posters stay up while a show or exhibition is running, so a \
-    date up to about two months before the photo is this year: a run that's on now or just opened, such \
-    as "November 5–15" photographed on November 10. A date further back than that is next year. Use \
-    a printed weekday, or a season such as "2026/27", to check the year.
+    - When the flyer gives no year, set year_inferred to true. Use the year the photo was taken, so a \
+    date that has passed stays this year (an old poster still up). Use next year only when this year's \
+    date is more than about two months before the photo and next year's is within about eight months \
+    after it, such as a January show on a December or October poster. A printed weekday, or a season \
+    such as "2026/27", settles the year when it fits only one.
     - Set year_uncertain to true when the flyer gives no year and you still can't tell which year it \
     is, such as a date months away with no weekday or season to check against. Otherwise set it to false.
     - Use 24-hour HH:MM for times and YYYY-MM-DD for dates. Use null for anything the flyer doesn't \

@@ -19,8 +19,11 @@ public enum Ingest {
             var endDay = extracted.endDate.flatMap(Day.init(iso:))
             // The model sometimes guesses the wrong year for a flyer that doesn't print one, which
             // made an upcoming event look long past and dropped it. The year is worked out here.
+            var yearUncertain = extracted.yearUncertain == true
             if extracted.rrule == nil, let start = startDay, yearNotPrinted(extracted) {
-                (startDay, endDay) = likelyYear(start: start, end: endDay, printed: extracted.dateAsPrinted, takenOn: takenOn)
+                let year = likelyYear(start: start, end: endDay, printed: extracted.dateAsPrinted, takenOn: takenOn)
+                (startDay, endDay) = (year.start, year.end)
+                yearUncertain = year.uncertain || (yearUncertain && !year.fromWeekday)
             }
             // A flyer's earlier dates had passed before you photographed it.
             if extracted.rrule == nil, let startDay, (endDay ?? startDay) < takenOn { continue }
@@ -64,7 +67,7 @@ public enum Ingest {
             // One with no date can't go on a calendar, so it waits for you to add a date.
             if event.isOver(today: today) || startDay == nil {
                 event.state = .available
-            } else if extracted.yearUncertain == true {
+            } else if yearUncertain {
                 // A guessed year shouldn't land on your calendar. It waits, listed last, for a look.
                 event.state = .needsReview
                 event.problems.append("The flyer doesn't say which year. Check the date before adding it.")
@@ -87,24 +90,69 @@ public enum Ingest {
         return !patterns.contains { printed.range(of: $0, options: .regularExpression) != nil }
     }
 
-    /// For a flyer with no year: the year that puts it nearest the photo, the way the prompt asks.
-    /// Posters stay up while something runs, so a date up to about two months before the photo is
-    /// still this year; anything further back is next year. A weekday printed with the date picks
-    /// between years when it can.
-    static func likelyYear(start: Day, end: Day?, printed: String?, takenOn: Day) -> (start: Day, end: Day?) {
-        let earliestEnd = takenOn.adding(days: -61)
-        let candidates: [(start: Day, end: Day?)] = (-1...1).compactMap { shift in
-            guard let shiftedStart = Day(year: start.year + shift, month: start.month, day: start.day) else { return nil }
-            let shiftedEnd = end.flatMap { Day(year: $0.year + shift, month: $0.month, day: $0.day) }
-            if end != nil && shiftedEnd == nil { return nil }
-            return (shiftedStart, shiftedEnd)
+    /// The year a flyer with no year printed is most likely for.
+    public struct YearGuess: Equatable {
+        public var start: Day
+        public var end: Day?
+        /// Too far off to tell an early announcement from an old poster, so it waits for a look.
+        public var uncertain = false
+        /// A weekday printed with the date fit only this year.
+        public var fromWeekday = false
+    }
+
+    /// For a flyer with no year printed:
+    /// 1. This year by default. A date already past is dropped later, unless it ended within about
+    ///    two months (a run that's on now still counts).
+    /// 2. Next year when this year's date is further back than that and next year's is within about
+    ///    four months, such as a January show on a December or October poster.
+    /// 3. Next year but marked to check when it's four to eight months away, which could be an early
+    ///    announcement or an old poster.
+    /// 4. Last year when this year's date is more than eight months away and last year's ended
+    ///    recently, such as a December poster still up in January. It's past, so it's dropped.
+    /// A weekday printed with the date settles it when exactly one of these years fits.
+    static func likelyYear(start: Day, end: Day?, printed: String?, takenOn: Day) -> YearGuess {
+        func shifted(to year: Int) -> YearGuess? {
+            let shift = year - start.year
+            guard let newStart = Day(year: year, month: start.month, day: start.day) else { return nil }
+            let newEnd = end.flatMap { Day(year: $0.year + shift, month: $0.month, day: $0.day) }
+            if end != nil && newEnd == nil { return nil }
+            return YearGuess(start: newStart, end: newEnd)
         }
-        let eligible = candidates.filter { ($0.end ?? $0.start) >= earliestEnd }
-        guard !eligible.isEmpty else { return (start, end) }
-        if let weekday = printedWeekday(printed), let match = eligible.first(where: { $0.start.weekday == weekday }) {
-            return match
+        let recentlyEnded = takenOn.adding(days: -61)
+        func daysAhead(_ guess: YearGuess) -> Int { guess.start.number - takenOn.number }
+        func endedRecently(_ guess: YearGuess) -> Bool { (guess.end ?? guess.start) >= recentlyEnded }
+
+        guard let this = shifted(to: takenOn.year) else { return YearGuess(start: start, end: end) }
+        let next = shifted(to: takenOn.year + 1)
+        let last = shifted(to: takenOn.year - 1)
+
+        if let weekday = printedWeekday(printed) {
+            let fitting = [last, this, next].compactMap { $0 }.filter {
+                $0.start.weekday == weekday && endedRecently($0) && daysAhead($0) <= 366
+            }
+            if fitting.count == 1 {
+                var guess = fitting[0]
+                guess.fromWeekday = true
+                return guess
+            }
         }
-        return eligible[0]
+        if endedRecently(this) {
+            if daysAhead(this) <= 244 { return this }
+            // Most of a year away: last year's, still up, if that one only just ended.
+            if let last, endedRecently(last) { return last }
+            var unsure = this
+            unsure.uncertain = true
+            return unsure
+        }
+        guard let next else { return this }
+        switch daysAhead(next) {
+        case ...122: return next
+        case ...244:
+            var unsure = next
+            unsure.uncertain = true
+            return unsure
+        default: return this
+        }
     }
 
     /// Checks that don't depend on the model grading itself.
