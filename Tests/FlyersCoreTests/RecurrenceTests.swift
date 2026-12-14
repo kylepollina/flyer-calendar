@@ -68,6 +68,36 @@ private func day(_ iso: String) -> Day { Day(iso: iso)! }
         )
     }
 
+    private func read(_ event: ExtractedEvent, takenOn: String) -> [FlyerEvent] {
+        Ingest.events(
+            from: ExtractionResult(isEventFlyer: true, events: [event]), flyerID: UUID(),
+            takenOn: day(takenOn), today: day(takenOn), settings: AppSettings(), existingFingerprints: []
+        )
+    }
+
+    // A real flyer: "Friday December 18", photographed December 9. Read as last year, it looked
+    // long past and was dropped.
+    @Test func aFlyerWithNoYearLandsNearestThePhoto() {
+        let wrongYear = ExtractedEvent(name: "And Then Some", dateAsPrinted: "Friday December 18 8PM", startDate: "2025-12-18", yearInferred: false)
+        #expect(read(wrongYear, takenOn: "2026-12-09").first?.startDay == day("2026-12-18"))
+        // Early January, photographed in December, is next year.
+        let january = ExtractedEvent(name: "Show", dateAsPrinted: "Jan 3", startDate: "2026-01-03", yearInferred: true)
+        #expect(read(january, takenOn: "2026-12-09").first?.startDay == day("2027-01-03"))
+        // A run that just ended stays this year, and so is dropped as over.
+        let past = ExtractedEvent(name: "Mystery", dateAsPrinted: "11.21", startDate: "2027-11-21", yearInferred: true)
+        #expect(read(past, takenOn: "2026-12-09").isEmpty)
+        // A printed weekday picks the year when it can.
+        let saturday = ExtractedEvent(name: "Market", dateAsPrinted: "Saturday, March 6", startDate: "2027-03-06", yearInferred: true)
+        #expect(read(saturday, takenOn: "2026-02-20").first?.startDay == day("2027-03-06"))
+    }
+
+    @Test func aPrintedYearIsKept() {
+        let printed = ExtractedEvent(name: "Old", dateAsPrinted: "December 18, 2025", startDate: "2025-12-18")
+        #expect(read(printed, takenOn: "2026-12-09").isEmpty)
+        #expect(!Ingest.yearNotPrinted(ExtractedEvent(name: "x", dateAsPrinted: "12/18/25", startDate: "2025-12-18")))
+        #expect(Ingest.yearNotPrinted(ExtractedEvent(name: "x", dateAsPrinted: "FRIDAY DECEMBER 18", startDate: "2025-12-18")))
+    }
+
     @Test func anUnsureYearWaitsToBeChecked() {
         let event = run([ExtractedEvent(name: "Gala", startDate: "2026-09-12", yearInferred: true, yearUncertain: true)]).first
         #expect(event?.state == .needsReview)

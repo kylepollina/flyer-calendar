@@ -15,8 +15,13 @@ public enum Ingest {
         var output: [FlyerEvent] = []
 
         for extracted in result.events {
-            let startDay = extracted.startDate.flatMap(Day.init(iso:))
-            let endDay = extracted.endDate.flatMap(Day.init(iso:))
+            var startDay = extracted.startDate.flatMap(Day.init(iso:))
+            var endDay = extracted.endDate.flatMap(Day.init(iso:))
+            // The model sometimes guesses the wrong year for a flyer that doesn't print one, which
+            // made an upcoming event look long past and dropped it. The year is worked out here.
+            if extracted.rrule == nil, let start = startDay, yearNotPrinted(extracted) {
+                (startDay, endDay) = likelyYear(start: start, end: endDay, printed: extracted.dateAsPrinted, takenOn: takenOn)
+            }
             // A flyer's earlier dates had passed before you photographed it.
             if extracted.rrule == nil, let startDay, (endDay ?? startDay) < takenOn { continue }
 
@@ -67,6 +72,39 @@ public enum Ingest {
             output.append(event)
         }
         return output
+    }
+
+    /// True when the flyer's date doesn't show a year: the model says it filled one in, or the date
+    /// as printed has no year in it, such as "Friday December 18" or "11.21".
+    static func yearNotPrinted(_ event: ExtractedEvent) -> Bool {
+        if event.yearInferred { return true }
+        guard let printed = event.dateAsPrinted?.lowercased(), !printed.isEmpty else { return false }
+        let patterns = [
+            #"\b(19|20)\d{2}\b"#,                 // 2026
+            #"[\'’]\d{2}\b"#,                    // '26
+            #"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b"#, // 12/18/26
+        ]
+        return !patterns.contains { printed.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    /// For a flyer with no year: the year that puts it nearest the photo, the way the prompt asks.
+    /// Posters stay up while something runs, so a date up to about two months before the photo is
+    /// still this year; anything further back is next year. A weekday printed with the date picks
+    /// between years when it can.
+    static func likelyYear(start: Day, end: Day?, printed: String?, takenOn: Day) -> (start: Day, end: Day?) {
+        let earliestEnd = takenOn.adding(days: -61)
+        let candidates: [(start: Day, end: Day?)] = (-1...1).compactMap { shift in
+            guard let shiftedStart = Day(year: start.year + shift, month: start.month, day: start.day) else { return nil }
+            let shiftedEnd = end.flatMap { Day(year: $0.year + shift, month: $0.month, day: $0.day) }
+            if end != nil && shiftedEnd == nil { return nil }
+            return (shiftedStart, shiftedEnd)
+        }
+        let eligible = candidates.filter { ($0.end ?? $0.start) >= earliestEnd }
+        guard !eligible.isEmpty else { return (start, end) }
+        if let weekday = printedWeekday(printed), let match = eligible.first(where: { $0.start.weekday == weekday }) {
+            return match
+        }
+        return eligible[0]
     }
 
     /// Checks that don't depend on the model grading itself.
