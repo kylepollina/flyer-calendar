@@ -34,9 +34,12 @@ struct PhoneSettingsView: View {
                 Section {
                     SettingsPageRow(title: "Calendar", symbol: "calendar", color: .red, value: calendarName) { calendarSection }
                     SettingsPageRow(title: "Scanning", symbol: "viewfinder", color: .blue, value: model.scansHere ? "On" : "Off") { scanningSection }
-                    SettingsPageRow(title: "Reading Flyers", symbol: "text.viewfinder", color: .purple, value: model.hasAPIKey ? "Claude" : "Needs a key") {
-                        keySection
-                        spendingSection
+                    SettingsPageRow(title: "Reading Flyers", symbol: "text.viewfinder", color: .purple, value: readingValue) {
+                        ReaderPicker(engine: engine)
+                        if engine.readerChoice != .appleIntelligence {
+                            keySection
+                            spendingSection
+                        }
                     }
                 }
                 Section {
@@ -64,6 +67,15 @@ struct PhoneSettingsView: View {
     }
 
     @AppStorage(MapsApp.key) private var mapsApp = MapsApp.system
+
+    private var readingValue: String {
+        guard model.canRead else { return "Needs a key" }
+        switch engine.readerChoice {
+        case .automatic: return "Automatic"
+        case .appleIntelligence: return "Apple Intelligence"
+        case .claude: return "Claude"
+        }
+    }
 
     private var calendarName: String {
         guard model.hasCalendarAccess else { return "No access" }
@@ -124,8 +136,8 @@ struct PhoneSettingsView: View {
             if model.scansHere && !model.hasPhotoAccess {
                 Button("Allow Access to Photos") { Task { await model.requestPhotoAccess() } }
             }
-            if model.scansHere && !model.hasAPIKey {
-                Text("Add your Anthropic API key below to start. A key saved on your Mac shows up here through iCloud Keychain.")
+            if model.scansHere && !model.canRead {
+                Text("Add your Anthropic API key in Reading Flyers to start. A key saved on your Mac shows up here through iCloud Keychain.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -232,7 +244,7 @@ struct PhoneSetupView: View {
                         }
                     }
                     if model.needsScanningSetup {
-                        SetupStepCard(symbol: "key.fill", title: "Anthropic API key", done: model.hasAPIKey,
+                        SetupStepCard(symbol: "key.fill", title: model.canRead && !model.hasAPIKey ? "Reads with Apple Intelligence" : "Anthropic API key", done: model.canRead,
                                       detail: "Flyers reads flyers with Claude, using your own key. It syncs through iCloud Keychain.") {
                             VStack(alignment: .leading, spacing: 8) { APIKeyField(model: model) }
                                 .textFieldStyle(.roundedBorder)

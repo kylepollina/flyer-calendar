@@ -82,7 +82,7 @@ struct SetupView: View {
                 }
                 GlassGroup(spacing: 10) {
                     VStack(spacing: 10) {
-                        SetupStep(symbol: "key.fill", title: "Anthropic API key", done: model.hasAPIKey) {
+                        SetupStep(symbol: "key.fill", title: model.canRead && !model.hasAPIKey ? "Reads with Apple Intelligence" : "Anthropic API key", done: model.canRead) {
                             Text("Reads your flyers. It's stored in your Keychain.")
                                 .foregroundStyle(.primary.opacity(0.75))
                             APIKeyField(model: model)
@@ -189,8 +189,11 @@ struct SettingsView: View {
         Form {
             calendarSection
             scanningSection
-            keySection
-            spendingSection
+            ReaderPicker(engine: engine)
+            if engine.readerChoice != .appleIntelligence {
+                keySection
+                spendingSection
+            }
             DataSection(engine: engine)
             Section("Maps") { MapsAppPicker() }
             SyncSection(cloudSync: model.cloudSync)
@@ -209,7 +212,7 @@ struct SettingsView: View {
         .background { SetupBackdrop() }
         .navigationTitle("Settings")
         .sheet(isPresented: $isScanningOlderPhotos) {
-            OlderPhotosScan(engine: engine, canScan: model.hasAPIKey && model.hasPhotoAccess)
+            OlderPhotosScan(engine: engine, canScan: model.canRead && model.hasPhotoAccess)
         }
         .onAppear { model.refreshAccess() }
     }
@@ -270,9 +273,9 @@ struct SettingsView: View {
                 Button("Remove key", role: .destructive) { model.removeAPIKey() }
             }
         } header: {
-            Text("Reading Flyers")
+            Text("Claude API key")
         } footer: {
-            Text("Flyers reads flyers with Claude, using your own Anthropic API key. It syncs to your other devices through iCloud Keychain.")
+            Text("Your own Anthropic API key. It syncs to your other devices through iCloud Keychain.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

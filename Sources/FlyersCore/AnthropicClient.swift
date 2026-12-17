@@ -5,11 +5,17 @@ public struct PhotoContext: Sendable {
     public var coordinates: (latitude: Double, longitude: Double)?
     /// QR codes found in each photo, in the order the photos are sent.
     public var codesByPhoto: [[DetectedCode]]
+    /// The text this device read in each photo, in the same order. Empty when it wasn't read.
+    public var textByPhoto: [String]
 
-    public init(takenOn: Day, coordinates: (latitude: Double, longitude: Double)?, codesByPhoto: [[DetectedCode]]) {
+    public init(
+        takenOn: Day, coordinates: (latitude: Double, longitude: Double)?, codesByPhoto: [[DetectedCode]],
+        textByPhoto: [String] = []
+    ) {
         self.takenOn = takenOn
         self.coordinates = coordinates
         self.codesByPhoto = codesByPhoto
+        self.textByPhoto = textByPhoto
     }
 
     /// One photo.

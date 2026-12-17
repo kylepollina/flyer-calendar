@@ -38,7 +38,7 @@ public enum Ingest {
             var event = FlyerEvent(
                 id: UUID(),
                 flyerID: flyerID,
-                name: extracted.name,
+                name: displayName(extracted.name),
                 datePrinted: extracted.dateAsPrinted,
                 startDay: startDay,
                 startTime: validTime(extracted.startTime),
@@ -74,7 +74,30 @@ public enum Ingest {
             }
             output.append(event)
         }
+        // Undated entries next to dated ones are usually parts of an event or a lineup, not events.
+        if output.contains(where: { $0.startDay != nil || $0.rrule != nil }) {
+            output.removeAll { $0.startDay == nil && $0.rrule == nil }
+        }
         return output
+    }
+
+    /// A name printed in capitals, as flyers often are, in the capitalization a calendar uses.
+    /// Short all-capital words like DJ or NYC stay as they are.
+    static func displayName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let letters = trimmed.filter(\.isLetter)
+        guard letters.count > 3, letters == letters.uppercased() else { return trimmed }
+        let small: Set<String> = ["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with", "w"]
+        let words = trimmed.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        return words.enumerated().map { index, word in
+            let lower = word.lowercased()
+            let core = lower.filter(\.isLetter)
+            if index > 0 && small.contains(core) { return lower }
+            // Short words with no vowels are usually abbreviations.
+            if core.count <= 3 && !core.contains(where: "aeiouy".contains) { return word }
+            guard let first = lower.firstIndex(where: \.isLetter) else { return lower }
+            return lower.replacingCharacters(in: first...first, with: lower[first].uppercased())
+        }.joined(separator: " ")
     }
 
     /// True when the flyer's date doesn't show a year: the model says it filled one in, or the date

@@ -64,7 +64,13 @@ public struct AppleIntelligenceReader: EventExtracting {
             if images.count > 1 { parts.append(Prompt("Photo \(index + 1):")) }
             parts.append(Prompt(Attachment(image)))
         }
+        // The text this device already read helps the model with stylized lettering.
+        for (index, text) in context.textByPhoto.enumerated() where !text.isEmpty {
+            let label = images.count > 1 ? "photo \(index + 1)" : "the photo"
+            parts.append(Prompt("Text read from \(label) on this device, which may have mistakes:\n\(text)"))
+        }
         parts.append(Prompt(context.promptText))
+        parts.append(Prompt(Self.reminders))
 
         let schema: GenerationSchema
         do {
@@ -109,11 +115,42 @@ public struct AppleIntelligenceReader: EventExtracting {
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let data = json.data(using: .utf8), let result = try? decoder.decode(ExtractionResult.self, from: data) else {
+        guard let data = json.data(using: .utf8).flatMap(Self.blanksAsNull),
+              let result = try? decoder.decode(ExtractionResult.self, from: data) else {
             throw ExtractionError.permanent("Apple Intelligence's answer couldn't be read")
         }
         // Free to you, so nothing counts toward the monthly spending limit.
         return (result, TokenUsage(input: 0, output: 0))
+    }
+
+    /// Points the smaller model gets wrong without a reminder, after the full instructions.
+    static let reminders = """
+    Reminders:
+    - Fill in start_date for every event that shows a date, and start_time when it shows a time. Leave \
+    a field as an empty string only when the flyer doesn't say.
+    - Each event needs its own date. Performers, a lineup, sponsors, and parts of one event (a raffle, \
+    dinner, after-party, or sessions on the same day) belong in that event's description, not as \
+    separate events.
+    - Write names the way they'd appear in a calendar, in normal capitalization, without the extra \
+    taglines around the title.
+    """
+
+    /// Empty strings, which this model writes for anything the flyer doesn't say, become nulls.
+    static func blanksAsNull(_ data: Data) -> Data? {
+        func clean(_ value: Any) -> Any {
+            switch value {
+            case let text as String:
+                return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : text
+            case let list as [Any]:
+                return list.map(clean)
+            case let object as [String: Any]:
+                return object.mapValues(clean)
+            default:
+                return value
+            }
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        return try? JSONSerialization.data(withJSONObject: clean(object))
     }
 
     @available(macOS 27.0, iOS 27.0, *)
@@ -121,6 +158,19 @@ public struct AppleIntelligenceReader: EventExtracting {
         let session = LanguageModelSession(model: model, instructions: ExtractionPrompt.system)
         return try await session.respond(to: prompt, schema: schema).content.jsonString
     }
+
+    /// What each field holds, for the model, which sees these next to the fields.
+    static let fieldHints: [String: String] = [
+        "name": "The event's name in normal capitalization, as it would appear in a calendar.",
+        "date_as_printed": "The date and time exactly as printed, or empty if none is printed.",
+        "start_date": "YYYY-MM-DD, or empty if the flyer gives no date.",
+        "start_time": "24-hour HH:MM, or empty if the flyer gives no time.",
+        "end_date": "YYYY-MM-DD for the last day of a multi-day run, or empty.",
+        "end_time": "24-hour HH:MM if an end time is printed, or empty.",
+        "rrule": "An RRULE for a repeating event, such as FREQ=WEEKLY;BYDAY=WE, or empty.",
+        "location": "The place as printed, or empty.",
+        "description": "Details worth keeping: performers, lineup, prices. Empty if none.",
+    ]
 
     /// Turns the JSON schema the Claude reader uses into Apple's form, so both fill in the same
     /// answer. Fields that may be null become optional.
@@ -133,16 +183,19 @@ public struct AppleIntelligenceReader: EventExtracting {
         switch type as? String {
         case "object":
             let properties = json["properties"] as? [String: Any] ?? [:]
-            let required = Set(json["required"] as? [String] ?? [])
+            let required = json["required"] as? [String] ?? []
+            // In the order the instructions list them, so the date as printed is written before
+            // the dates worked out from it. Every field is required: a smaller model leaves optional
+            // ones out. One the flyer doesn't have is an empty string.
+            let keys = required + properties.keys.filter { !required.contains($0) }.sorted()
             return DynamicGenerationSchema(
                 name: name,
-                properties: properties.keys.sorted().map { key in
+                properties: keys.map { key in
                     let property = properties[key] as? [String: Any] ?? [:]
-                    let nullable = (property["type"] as? [String])?.contains("null") ?? false
                     return DynamicGenerationSchema.Property(
                         name: key,
-                        schema: dynamicSchema(property, name: "\(name)_\(key)"),
-                        isOptional: nullable || !required.contains(key)
+                        description: fieldHints[key],
+                        schema: dynamicSchema(property, name: "\(name)_\(key)")
                     )
                 }
             )

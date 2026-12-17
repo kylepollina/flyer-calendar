@@ -72,6 +72,7 @@ final class PhoneModel: ObservableObject {
             apiKey: { APIKeyStore.read() }, document: document
         )
         self.engine = engine
+        engine.useChosenReader()
         cloudSync = CloudSync.containerIDFromInfo.map { CloudSync(engine: engine, containerID: $0) }
         // CloudKit tells the sync engine about changes from your other devices with a silent push.
         if cloudSync != nil { UIApplication.shared.registerForRemoteNotifications() }
@@ -96,8 +97,11 @@ final class PhoneModel: ObservableObject {
     /// Everything this iPhone needs for what it does.
     var isSetUp: Bool {
         let calendarReady = hasCalendarAccess && (isDemo || engine.document.settings.calendarID != nil)
-        return calendarReady && (!needsScanningSetup || (hasAPIKey && hasPhotoAccess))
+        return calendarReady && (!needsScanningSetup || (canRead && hasPhotoAccess))
     }
+
+    /// Whether this iPhone can read flyers: with Apple Intelligence, or Claude and a key.
+    var canRead: Bool { engine.canRead(hasAPIKey: hasAPIKey) }
 
     /// Events waiting for you to confirm deleting them. The event list asks.
     @Published var pendingDelete: [UUID] = []
@@ -130,7 +134,7 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    var canScan: Bool { !isDemo && scansHere && hasAPIKey && hasPhotoAccess }
+    var canScan: Bool { !isDemo && scansHere && canRead && hasPhotoAccess }
 
     /// Runs each time the app comes to the front, which is when an iPhone app gets to work.
     func opened() async {

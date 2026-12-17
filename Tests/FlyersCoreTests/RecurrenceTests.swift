@@ -114,6 +114,27 @@ private func day(_ iso: String) -> Day { Day(iso: iso)! }
         #expect(year("Friday, March 6", "2027-03-06", taken: "2026-02-20").0 == day("2026-03-06"))
     }
 
+    @Test func capitalsBecomeCalendarNames() {
+        #expect(Ingest.displayName("GRANVILLE ART MART") == "Granville Art Mart")
+        #expect(Ingest.displayName("A MIDSUMMER NIGHT'S DREAM") == "A Midsummer Night's Dream")
+        #expect(Ingest.displayName("DJ NIGHT AT THE PARK") == "DJ Night at the Park")
+        #expect(Ingest.displayName("Sun Club") == "Sun Club")
+        #expect(Ingest.displayName("BBQ") == "BBQ")
+    }
+
+    @Test func undatedPartsNextToDatedEventsAreDropped() {
+        let events = read(ExtractedEvent(name: "Show", startDate: "2026-12-18"), takenOn: "2026-12-09")
+            + read(ExtractedEvent(name: "Raffle"), takenOn: "2026-12-09")
+        #expect(events.count == 2)  // separate answers keep their own
+        let together = Ingest.events(
+            from: ExtractionResult(isEventFlyer: true, events: [
+                ExtractedEvent(name: "Show", startDate: "2026-12-18"), ExtractedEvent(name: "Raffle"),
+            ]),
+            flyerID: UUID(), takenOn: day("2026-12-09"), today: day("2026-12-09"), settings: AppSettings(), existingFingerprints: []
+        )
+        #expect(together.map(\.name) == ["Show"])
+    }
+
     @Test func aPrintedYearIsKept() {
         let printed = ExtractedEvent(name: "Old", dateAsPrinted: "December 18, 2025", startDate: "2025-12-18")
         #expect(read(printed, takenOn: "2026-12-09").isEmpty)

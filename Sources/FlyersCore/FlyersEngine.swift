@@ -61,7 +61,8 @@ public final class FlyersEngine: ObservableObject {
 
     /// The key to pass the reader, or nil when it needs one and there isn't one.
     func readingKey() -> String? {
-        guard extractor.needsAPIKey else { return "" }
+        // A reader that doesn't need a key still gets it, to fall back on.
+        guard extractor.needsAPIKey else { return apiKey() ?? "" }
         guard let key = apiKey(), !key.isEmpty else { return nil }
         return key
     }
@@ -85,6 +86,25 @@ public final class FlyersEngine: ObservableObject {
     }
 
     public func clearAlert() { alertMessage = nil }
+
+    /// Reads flyers the way this device's settings say.
+    public func useChosenReader() {
+        extractor = FlyerReader(choice: document.settings.reader ?? .automatic)
+    }
+
+    /// Changes what reads flyers on this device.
+    public func chooseReader(_ choice: FlyerReader.Choice) {
+        updateSettings { $0.reader = choice }
+        useChosenReader()
+    }
+
+    /// The reader's choice, when it's the app's own reader.
+    public var readerChoice: FlyerReader.Choice { document.settings.reader ?? .automatic }
+
+    /// Whether flyers can be read on this device now.
+    public func canRead(hasAPIKey: Bool) -> Bool {
+        (extractor as? FlyerReader)?.canRead(hasAPIKey: hasAPIKey) ?? hasAPIKey
+    }
 
     /// iCloud Photos' cross-device IDs for the photos in the current scan, by local ID.
     var cloudIDs: [String: String] = [:]

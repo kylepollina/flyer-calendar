@@ -12,5 +12,8 @@
     <array>
         <string>CloudKit</string>
     </array>
+    <!-- Apple's larger model on Private Cloud Compute reads flyers with nothing to set up. -->
+    <key>com.apple.developer.private-cloud-compute</key>
+    <true/>
 </dict>
 </plist>

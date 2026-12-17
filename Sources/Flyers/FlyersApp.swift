@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
         AppDelegate.launchedAtLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        _ = ReaderComparison.runIfAsked()
     }
 
     /// Closing the window leaves the app scanning from the menu bar.
@@ -143,6 +144,7 @@ final class AppModel: ObservableObject {
             apiKey: { APIKeyStore.read() }, document: document
         )
         self.engine = engine
+        engine.useChosenReader()
         APIKeyStore.moveToICloud()
         hasAPIKey = APIKeyStore.read() != nil
         hasPhotoAccess = PhotoLibrary.isAuthorized
@@ -153,8 +155,11 @@ final class AppModel: ObservableObject {
         startBackgroundWork()
     }
 
+    /// Whether this Mac can read flyers: with Apple Intelligence, or Claude and a key.
+    var canRead: Bool { engine.canRead(hasAPIKey: hasAPIKey) }
+
     var isSetUp: Bool {
-        hasAPIKey && hasPhotoAccess && hasCalendarAccess && engine.document.settings.calendarID != nil
+        canRead && hasPhotoAccess && hasCalendarAccess && engine.document.settings.calendarID != nil
     }
 
     var showsSetup: Bool { previewsSetup || (!isDemo && !isSetUp) }
@@ -172,7 +177,7 @@ final class AppModel: ObservableObject {
     }
 
     func scanIfReady() {
-        guard !isDemo, hasAPIKey, hasPhotoAccess else { return }
+        guard !isDemo, canRead, hasPhotoAccess else { return }
         Task { await engine.scan(manual: false) }
     }
 
@@ -213,7 +218,7 @@ final class AppModel: ObservableObject {
         activity.schedule { [weak self] completion in
             Task { @MainActor in
                 self?.refreshAccess()
-                if let self, self.hasAPIKey, self.hasPhotoAccess { await self.engine.scan(manual: false) }
+                if let self, self.canRead, self.hasPhotoAccess { await self.engine.scan(manual: false) }
                 completion(.finished)
             }
         }

@@ -367,6 +367,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var launchAtLoginSet = false
     /// Optional so settings saved before this existed still load. Nil means on.
     public var removePhotosFromLibrary: Bool?
+    /// What reads flyers on this device. Nil means Automatic. Kept per device, since whether Apple
+    /// Intelligence is available depends on the device.
+    public var reader: FlyerReader.Choice?
 
     public var removesPhotosFromLibrary: Bool {
         get { removePhotosFromLibrary ?? true }

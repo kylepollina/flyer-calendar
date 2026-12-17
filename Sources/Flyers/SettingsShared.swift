@@ -222,3 +222,40 @@ struct ScanningFooter: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Choosing what reads flyers: Apple Intelligence, Claude with your key, or both. Shared by both
+/// apps' Settings.
+struct ReaderPicker: View {
+    @ObservedObject var engine: FlyersEngine
+
+    var body: some View {
+        Section {
+            Picker("Read flyers with", selection: Binding(get: { engine.readerChoice }, set: engine.chooseReader)) {
+                ForEach(FlyerReader.Choice.allCases) { Text($0.title).tag($0) }
+            }
+        } header: {
+            Text("Reading Flyers")
+        } footer: {
+            Text(explanation)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var explanation: String {
+        let unavailable: String? = {
+            if case .unavailable(let reason) = AppleIntelligenceReader.status { return reason }
+            return nil
+        }()
+        switch engine.readerChoice {
+        case .automatic:
+            return "Apple Intelligence reads flyers on Apple's Private Cloud Compute, free and private. When it can't read one, Claude reads it with your API key, if you've added one."
+                + (unavailable.map { " Apple Intelligence isn't available now: \($0)" } ?? "")
+        case .appleIntelligence:
+            return "Apple Intelligence reads flyers on Apple's Private Cloud Compute, free and private."
+                + (unavailable.map { " It isn't available now: \($0)" } ?? "")
+        case .claude:
+            return "Claude reads flyers with your own Anthropic API key, which costs a little per flyer."
+        }
+    }
+}

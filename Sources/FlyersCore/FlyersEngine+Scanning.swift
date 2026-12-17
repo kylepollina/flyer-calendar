@@ -253,6 +253,8 @@ extension FlyersEngine {
         var jpeg: Data
         var thumbnail: Data?
         var codes: [DetectedCode]
+        /// What this device read in the photo, which the Apple Intelligence reader is given too.
+        var text: String
         var hasText: Bool
         var worthSending: Bool
     }
@@ -268,7 +270,7 @@ extension FlyersEngine {
             let text = try ImageTools.recognizeText(image)
             return PreparedPhoto(
                 candidate: candidate, original: data, jpeg: jpeg, thumbnail: ImageTools.jpeg(image, maxEdge: 900), codes: codes,
-                hasText: LocalFilter.hasText(text), worthSending: LocalFilter.shouldSend(text: text, codeCount: codes.count)
+                text: text, hasText: LocalFilter.hasText(text), worthSending: LocalFilter.shouldSend(text: text, codeCount: codes.count)
             )
         }
     }
@@ -313,7 +315,9 @@ extension FlyersEngine {
             guard let latitude = photo.candidate.latitude, let longitude = photo.candidate.longitude else { return nil }
             return (latitude, longitude)
         }.first
-        let context = PhotoContext(takenOn: takenOn, coordinates: coordinates, codesByPhoto: sending.map(\.codes))
+        let context = PhotoContext(
+            takenOn: takenOn, coordinates: coordinates, codesByPhoto: sending.map(\.codes), textByPhoto: sending.map(\.text)
+        )
         let result: ExtractionResult
         do {
             let (answer, usage) = try await extractor.extract(jpegs: sending.map(\.jpeg), context: context, apiKey: apiKey)

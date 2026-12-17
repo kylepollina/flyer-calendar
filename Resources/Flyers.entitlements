@@ -14,5 +14,8 @@
          there. Debug builds use Development, to try schema changes. -->
     <key>com.apple.developer.icloud-container-environment</key>
     <string>$(FLYERS_CLOUD_ENVIRONMENT)</string>
+    <!-- Apple's larger model on Private Cloud Compute reads flyers with nothing to set up. -->
+    <key>com.apple.developer.private-cloud-compute</key>
+    <true/>
 </dict>
 </plist>
