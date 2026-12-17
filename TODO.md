@@ -47,10 +47,10 @@ Pasting an Anthropic key is too much to ask, and Anthropic has no "sign in with 
 apps to bill against. `AppleIntelligenceReader` already reads flyers with Apple's Foundation Models;
 the on-device model alone misses most dates, so it needs Apple's larger model on Private Cloud Compute.
 
-- [ ] Ask Apple for the Private Cloud Compute entitlement at developer.apple.com/private-cloud-compute.
-      The form still said "not enrolled in the Small Business Program" on Dec 12, the day after the
-      approval email, and still did on Dec 14 with the right team (K9NSF24HZ7) signed in. Asked
-      Developer Support on Dec 14: case 103043387679.
+- [x] Ask Apple for the Private Cloud Compute entitlement: submitted Dec 17, request ID PU9YHVSU9R.
+      Waiting for Apple. Terms: access lasts while every app on the account stays under 2 million
+      first-time App Store downloads; past that, it's switched off within 6 months. (Support case
+      103043387679 about the form can be closed.)
 - [ ] Once granted: add it to both entitlements files, run `flyers-check samples --apple` from a
       signed build, and compare with Claude. If it's close, make it the default.
 - [ ] Settings: a "Read flyers with" choice, Apple Intelligence or Claude (your key). Hide the key
